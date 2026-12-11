@@ -1,36 +1,18 @@
 name: Docs
 
-# Builds the MkDocs Material site and deploys it to GitHub Pages
-# (https://kadenz-live.github.io/kadenz-ci/). Pages is configured repo-side
-# with build_type=workflow, so this workflow IS the publish path.
-#
-# Runs on GitHub-hosted ubuntu-latest — free on a public repo, and the docs
-# build has no need for the self-hosted kadenz-ci pool.
-#
-# Action SHA-pinning + permissions hardening mirror build.yml.
+# Builds the MkDocs site on pull requests and deploys it from main.
 
 on:
+  pull_request:
   push:
     branches: [main]
-    paths:
-      - "docs/**"
-      - "mkdocs.yml"
-      - "requirements-docs.txt"
-      - ".github/workflows/pages.yml"
-      # The changelog page transcludes CHANGELOG.md, which the release
-      # pipeline commits back to main — republish the site when it changes.
-      - "CHANGELOG.md"
   workflow_dispatch:
 
-# Workflow-level least-privilege baseline: read-only. The deploy job widens
-# its own scope explicitly below.
 permissions:
   contents: read
 
 concurrency:
-  # One Pages deployment at a time; a newer push supersedes an in-flight
-  # build (docs are stateless — cancelling is safe, unlike releases).
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -41,9 +23,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -53,29 +37,23 @@ jobs:
         run: pip install -r requirements-docs.txt
 
       - name: Build (strict)
-        # --strict turns MkDocs warnings (broken links, missing nav pages,
-        # missing snippet includes) into build failures.
         run: mkdocs build --strict
 
-      - name: Configure Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
 
   deploy:
     name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       pages: write # deploy the artifact to Pages
-      # id-token: write lets deploy-pages mint the short-lived OIDC token that
-      # authenticates the deployment to the Pages service (scoped to this
-      # environment) — no long-lived credential involved.
-      id-token: write
+      id-token: write # OIDC token required by deploy-pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
