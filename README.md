@@ -1,11 +1,21 @@
-# kadenz-ci (retired)
+# kadenz-ci
+
+**The runner image is retired. The repository is still active.**
 
 This repository built `ghcr.io/kadenz-live/ci`, a self-hosted GitHub Actions
 runner image for the Kadenz CI pool. The self-hosted runners it ran on were
 decommissioned on 2026-12-11. Kadenz CI now uses GitHub-hosted runners, and
 nothing deploys this image any more.
 
-## Status
+## What this repository is for
+
+The repository stays active. It is kept for:
+
+- the source history and releases of the retired image,
+- the changelog and the retirement notice published on [GitHub Pages](https://kadenz-live.github.io/kadenz-ci/),
+- security reports about the published images or the history.
+
+## Image status
 
 - No further builds or releases. The last release is
   [v1.0.164](https://github.com/kadenz-live/kadenz-ci/releases/tag/v1.0.164).

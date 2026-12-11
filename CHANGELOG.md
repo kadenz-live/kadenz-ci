@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the `ci` runner image are documented here. The project is
+All notable changes to the `ci` runner image are documented here. The image is
 retired; releases up to 1.0.164 were generated from the Conventional Commit
 history.
 

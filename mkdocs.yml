@@ -1,6 +1,6 @@
 site_name: kadenz-ci
 site_description: >-
-  Retired self-hosted GitHub Actions runner image (ghcr.io/kadenz-live/ci).
+  History of the retired runner image ghcr.io/kadenz-live/ci.
 site_url: https://kadenz-live.github.io/kadenz-ci/
 repo_url: https://github.com/kadenz-live/kadenz-ci
 repo_name: kadenz-live/kadenz-ci

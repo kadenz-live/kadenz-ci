@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-None. This project is retired: `ghcr.io/kadenz-live/ci` is no longer rebuilt
-and no tag receives security updates. Do not start new runners from it.
+None. The runner image is retired: `ghcr.io/kadenz-live/ci` is no longer rebuilt
+and no tag receives security updates. Do not start new runners from it. The
+repository is still active and accepts security reports.
 
 ## Reporting a vulnerability
 
