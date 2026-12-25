@@ -9,6 +9,8 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  logo: assets/kachel.svg
+  favicon: assets/icon-32.svg
   palette:
     # Light ("default") and dark ("slate") schemes with a manual toggle;
     # the media queries make the initial scheme follow the OS preference.
