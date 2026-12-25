@@ -113,9 +113,6 @@ jobs:
           in_image gh --version
           in_image npm --version
 
-      - name: Scan the image for vulnerabilities
-        run: bash scripts/scan-image.sh ci:test
-
       - name: Entrypoint is not writable by the runner user
         run: |
           set -euo pipefail
@@ -178,3 +175,7 @@ jobs:
             exit 1
           fi
           grep -qiE 'http response code|not ?found|unauthorized|authentication' <<<"$out"
+
+      # Last, so that a finding does not hide the results of the checks above.
+      - name: Scan the image for vulnerabilities
+        run: bash scripts/scan-image.sh ci:test
