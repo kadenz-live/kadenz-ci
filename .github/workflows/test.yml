@@ -1,7 +1,8 @@
 name: Test
 
 # Pull-request gate: shell checks and smoke tests for the entrypoint, plus a
-# build of the image (never pushed) with checks inside the container.
+# build of the image (never pushed) with checks inside the container and the
+# same vulnerability scan that gates a release.
 
 on:
   pull_request:
@@ -107,9 +108,13 @@ jobs:
           check gitleaks "$(pin GITLEAKS_VERSION)" "$(in_image gitleaks version)"
           check hcloud "$(pin HCLOUD_VERSION)" "$(in_image hcloud version)"
           check trivy "$(pin TRIVY_VERSION)" "$(in_image trivy --version)"
+          check node "v$(pin NODE_VERSION)" "$(in_image node --version)"
           in_image docker --version
           in_image gh --version
-          in_image node --version
+          in_image npm --version
+
+      - name: Scan the image for vulnerabilities
+        run: bash scripts/scan-image.sh ci:test
 
       - name: Entrypoint is not writable by the runner user
         run: |
