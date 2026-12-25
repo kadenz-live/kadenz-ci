@@ -4,76 +4,51 @@
 #
 # Two-phase by design:
 #
-#   PHASE 1 (root) — runs only while the container is still root. Grants the
-#   non-root `runner` user access to the bind-mounted host Docker socket by
-#   creating a group matching the socket's host GID and adding `runner` to it,
-#   then drops to `runner` via `gosu` and re-execs this same script. This is
-#   the fix for the Docker runners failing RSpec with
-#   `permission denied … /var/run/docker.sock`: the socket is bind-mounted
-#   root:root 0660, its host GID is unknowable at image-build time, so the
-#   grant must happen at container start once the mount exists.
+#   PHASE 1 (root) - runs only while the container is still root. If a host
+#   Docker socket is mounted, it grants the non-root `runner` user access to it
+#   by adding `runner` to a group matching the socket's host GID (unknowable at
+#   image build time). It then drops to `runner` via `gosu` and re-executes this
+#   script. Without a mounted socket, the default, there is nothing to grant.
 #
-#   PHASE 2 (runner) — registers the runner against a repository OR an
-#   organization (auto-detected from RUNNER_URL), starts it, and de-registers
-#   gracefully on container stop. The runner job process never runs as root.
+#   PHASE 2 (runner) - registers the runner against a repository or an
+#   organization (auto-detected from RUNNER_URL), starts it, and de-registers it
+#   when the container stops. Job processes never run as root.
 #
-# The env-var interface mirrors myoung34/github-runner closely enough that the
-# Docker runner's compose only has to swap the `image:` line — see README.md.
-#
-# Required env (one of these two combinations):
-#   RUNNER_TOKEN               A pre-minted GitHub Actions registration token
-#                              (single-use, ~1h validity). Legacy path — kept
-#                              for backward compatibility with deployments
-#                              that inject a token from `.env` at start time.
-#   ACCESS_TOKEN               A GitHub PAT with scope matching RUNNER_URL:
-#                              `admin:org` for org-scoped URLs, `repo` for
-#                              repo-scoped URLs. When set, the entrypoint
-#                              mints a fresh registration token at start
-#                              (if RUNNER_TOKEN is empty), automatically
-#                              retries once with a freshly-minted token if
-#                              `config.sh` rejects the supplied one, and mints
-#                              a fresh removal token at stop time — making
-#                              container recreates fully hands-off past the
-#                              1h registration-token expiry (kadenz#1256).
-#                              Both tokens are scrubbed from the environment
-#                              before any job code runs (kadenz#890 S-01).
-#
-#   RUNNER_URL                 Scope URL. Auto-detected:
-#                              * `https://github.com/<owner>`         -> org-scoped
-#                              * `https://github.com/<owner>/<repo>`  -> repo-scoped
-#                              Default: https://github.com/kadenz-live/kadenz.
-#                              Anything else fails loud at start.
+# Required env:
+#   RUNNER_URL                 Scope URL, auto-detected:
+#                              * `https://github.com/<owner>`         -> organization
+#                              * `https://github.com/<owner>/<repo>`  -> repository
+#   and one of:
+#   RUNNER_TOKEN               A registration token (~1h validity).
+#   ACCESS_TOKEN               A GitHub token that may manage self-hosted runners
+#                              for that scope. The entrypoint then mints the
+#                              registration token at start (also retrying once
+#                              if `config.sh` rejects a supplied one) and a
+#                              removal token at stop.
 #
 # Optional env:
 #   RUNNER_NAME    Runner name shown in the GitHub UI (default: container host).
-#   RUNNER_LABELS  Comma-separated labels (default: kadenz-ci).
-#                  The runner always self-applies self-hosted,Linux,X64; these
-#                  are the EXTRA labels — keep `kadenz-ci` so the workflows'
-#                  `runs-on: [self-hosted, Linux, X64, kadenz-ci]` matches.
+#   RUNNER_LABELS  Comma-separated extra labels (default: kadenz-ci). The runner
+#                  always applies self-hosted,Linux,X64 itself.
 #   RUNNER_GROUP   Runner group (default: Default).
 #   RUNNER_WORKDIR Work directory (default: _work).
-#   EPHEMERAL      When "true", register with --ephemeral so the runner
-#                  de-registers itself after a single job (recommended for a
-#                  clean, single-use lifecycle). Default: false.
+#   EPHEMERAL      When "true", register with --ephemeral: the runner takes one
+#                  job and de-registers itself. Default: false.
 #   RUNNER_GRACEFUL_STOP_TIMEOUT
 #                  Seconds to wait for the runner listener to shut down before
-#                  de-registering on container stop (default: 5). Keep this
-#                  BELOW the container runtime's stop grace period, and raise
-#                  both together (compose `stop_grace_period`) if you want
-#                  in-flight jobs to have a chance to finish — the docker
-#                  default grace is only 10s.
+#                  de-registering on container stop (default: 5). Keep it below
+#                  the container runtime's stop grace period.
 #   DOCKER_SOCK_SYNTHETIC_GID
-#                  GID used for the synthetic `dockerhost` group when the
-#                  bind-mounted docker socket is owned by gid 0 (default:
-#                  2375). See the GID-0 note in PHASE 1 (kadenz#890 S-04).
+#                  GID of the `dockerhost` group used when the mounted Docker
+#                  socket is owned by gid 0 (default: 2375).
+#
+# Token handling: neither token is passed on a command line, and the runner and
+# its jobs are started from a process whose environment does not contain them.
 #
 # Test hook:
-#   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY   Internal. When set to "1" the script
-#                                      defines the helper functions and then
-#                                      returns without running PHASE 1 or 2 —
-#                                      used by tests/smoke.sh to exercise the
-#                                      pure URL-parsing / endpoint helpers.
-#                                      Never set this in a running container.
+#   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY   Internal. When "1" the script only
+#                                      defines its helper functions, for
+#                                      tests/smoke.sh. Never set it otherwise.
 
 set -euo pipefail
 
@@ -147,21 +122,21 @@ scope_endpoint() {
 
 # mint_token <registration|remove>
 #
-# Mint a fresh registration OR removal token via the GitHub REST API. Reads
-# _ACCESS_TOKEN from the caller's scope. Emits the token on stdout, empty
-# string on failure. Never echoes the token itself to stderr. curl's -fsS
-# makes 4xx/5xx return non-zero without dumping the response body to stdout,
-# and jq's `.token // empty` swallows unexpected shapes.
+# Mint a registration or removal token via the GitHub REST API. Reads
+# _ACCESS_TOKEN from the caller's scope and prints the new token on stdout,
+# nothing on failure. The Authorization header goes to curl on stdin (printf is
+# a shell builtin), so the token never shows up in the process list.
 #
 # shellcheck disable=SC2329  # invoked directly and indirectly (from cleanup)
 mint_token() {
   local op="${1:?mint_token: operation required}" endpoint
   endpoint="$(scope_endpoint "${op}")" || return 1
-  curl -fsS -X POST \
-    -H "Authorization: Bearer ${_ACCESS_TOKEN}" \
-    -H "Accept: application/vnd.github+json" \
-    -H "X-GitHub-Api-Version: 2022-11-28" \
-    "${endpoint}" \
+  printf 'Authorization: Bearer %s\n' "${_ACCESS_TOKEN}" \
+    | curl -fsS --max-time 20 -X POST \
+      -H @- \
+      -H "Accept: application/vnd.github+json" \
+      -H "X-GitHub-Api-Version: 2022-11-28" \
+      "${endpoint}" \
     | jq -r '.token // empty'
 }
 
@@ -190,7 +165,7 @@ if [[ "$(id -u)" -eq 0 ]]; then
     SOCK_GID="$(stat -c '%g' "${DOCKER_SOCK}")"
 
     if [[ "${SOCK_GID}" -eq 0 ]]; then
-      # GID-0 edge case (kadenz#890 S-04): the socket is owned by group root
+      # GID-0 edge case: the socket is owned by group root
       # (root:root 0660 — a common Docker-host default). Adding `runner` to gid 0
       # would grant it group-level access to EVERY group-0-writable path in
       # the image, far beyond the socket. Instead, re-group the socket onto a
@@ -228,10 +203,9 @@ if [[ "$(id -u)" -eq 0 ]]; then
       echo "Granted '${RUNNER_USER}' access to ${DOCKER_SOCK} via group '${SOCK_GROUP_NAME}' (gid ${SOCK_GID})."
     fi
   else
-    # No socket mounted — not fatal. Jobs that need Docker will fail loudly at
-    # job time; jobs that don't (gitleaks, rubocop, …) run fine. This keeps the
-    # image usable on a host that deliberately omits the socket mount.
-    echo "WARNING: ${DOCKER_SOCK} is not present or not a socket — skipping the docker-group grant." >&2
+    # No socket mounted. This is the default: jobs that need Docker fail at
+    # job time, everything else runs.
+    echo "No Docker socket at ${DOCKER_SOCK}; jobs cannot use Docker."
   fi
 
   # Hand off to the unprivileged runner. `exec gosu` replaces this root process
@@ -244,7 +218,28 @@ if [[ "$(id -u)" -eq 0 ]]; then
 fi
 
 # --- PHASE 2: runner-user registration + run --------------------------------
-RUNNER_URL="${RUNNER_URL:-https://github.com/kadenz-live/kadenz}"
+
+# --- token hygiene ------------------------------------------------------------
+# `unset` alone is not enough: /proc/<pid>/environ keeps the environment a
+# process was started with, and job steps run as the same user as this script.
+# So the script re-executes itself once without the two variables and hands the
+# values over on file descriptor 3, which is closed before anything else runs.
+if [[ -z "${ENTRYPOINT_TOKENS_ON_FD3:-}" ]]; then
+  _reg="${RUNNER_TOKEN:-}"
+  _pat="${ACCESS_TOKEN:-}"
+  exec env -u RUNNER_TOKEN -u ACCESS_TOKEN ENTRYPOINT_TOKENS_ON_FD3=1 \
+    "${BASH}" "$0" "$@" 3<<<"${_reg//[$'\r\n']/}"$'\n'"${_pat//[$'\r\n']/}"
+fi
+unset ENTRYPOINT_TOKENS_ON_FD3 RUNNER_TOKEN ACCESS_TOKEN
+_REG_TOKEN=""
+_ACCESS_TOKEN=""
+{
+  IFS= read -r _REG_TOKEN || true
+  IFS= read -r _ACCESS_TOKEN || true
+} <&3
+exec 3<&-
+
+RUNNER_URL="${RUNNER_URL:-}"
 RUNNER_NAME="${RUNNER_NAME:-$(hostname)}"
 RUNNER_LABELS="${RUNNER_LABELS:-kadenz-ci}"
 RUNNER_GROUP="${RUNNER_GROUP:-Default}"
@@ -254,8 +249,8 @@ RUNNER_GRACEFUL_STOP_TIMEOUT="${RUNNER_GRACEFUL_STOP_TIMEOUT:-5}"
 [[ "${RUNNER_GRACEFUL_STOP_TIMEOUT}" =~ ^[0-9]+$ ]] || RUNNER_GRACEFUL_STOP_TIMEOUT=5
 
 # --- scope detection --------------------------------------------------------
-# Fail loud before we touch any tokens if RUNNER_URL is neither org nor repo.
-# Points the operator at the docs rather than guessing what they meant.
+# Fail before touching any token if RUNNER_URL is neither org nor repo. There is
+# no default: the operator has to say where the runner belongs.
 if ! parse_runner_scope "${RUNNER_URL}"; then
   echo "::error::RUNNER_URL '${RUNNER_URL}' does not match either supported shape." >&2
   echo "::error::  org-scoped:  https://github.com/<owner>" >&2
@@ -266,74 +261,51 @@ fi
 # shellcheck disable=SC2016  # inner ${_SCOPE_REPO} inside :+ IS expanded by bash
 echo "Detected runner scope: ${_SCOPE_KIND} (owner='${_SCOPE_OWNER}'${_SCOPE_REPO:+, repo='${_SCOPE_REPO}'})"
 
-# --- token hygiene (kadenz#890 S-01) -----------------------------------------
-# Copy the tokens into UNEXPORTED shell variables and remove the exported
-# copies from the environment BEFORE config.sh / run.sh start. Exported env
-# vars are inherited by the Runner.Listener process tree and therefore by
-# every job step it executes; unexported shell variables are not. Within its
-# ~1h validity window a registration token permits attaching an additional
-# runner to the scope, so it must never be visible to job code.
-_REG_TOKEN="${RUNNER_TOKEN:-}"
-unset RUNNER_TOKEN
-_ACCESS_TOKEN="${ACCESS_TOKEN:-}"
-unset ACCESS_TOKEN
-
-# --- registration-token acquisition (kadenz#1256) ---------------------------
-# Three-way input handling:
-#
-#   1. RUNNER_TOKEN provided                    -> use it as-is (legacy path).
-#   2. RUNNER_TOKEN empty + ACCESS_TOKEN set    -> auto-mint a fresh one via
-#                                                  the scope-appropriate REST
-#                                                  endpoint. This is the mode
-#                                                  that makes container
-#                                                  recreates hands-off past
-#                                                  the 1h registration-token
-#                                                  expiry (kadenz#1256).
-#   3. Both empty                               -> fail loud at start.
-#
-# Case (2) is the whole point of this branch: a Docker runner running under
-# `restart: unless-stopped` whose original RUNNER_TOKEN has expired should
-# not require the operator to hand-mint a token every recreate — the PAT does
-# that on its behalf. The PAT itself never reaches job code because
-# ACCESS_TOKEN is already scrubbed above.
-if [[ -z "${_REG_TOKEN}" ]]; then
-  if [[ -z "${_ACCESS_TOKEN}" ]]; then
-    echo "::error::Neither RUNNER_TOKEN nor ACCESS_TOKEN is set." >&2
-    echo "::error::Provide RUNNER_TOKEN (single-use, ~1h expiry) OR ACCESS_TOKEN (PAT with '${_SCOPE_KIND}'-appropriate scope: admin:org for org, repo for repo) so a fresh registration token can be minted at start." >&2
-    exit 1
-  fi
-  echo "RUNNER_TOKEN is empty — minting a fresh ${_SCOPE_KIND}-scoped registration token via the GitHub API..."
-  _REG_TOKEN="$(mint_token registration || true)"
-  if [[ -z "${_REG_TOKEN}" ]]; then
-    echo "::error::Auto-mint failed. Verify the PAT has the required scope (admin:org for org runners, repo for repo runners), that the ${_SCOPE_KIND} '${_SCOPE_OWNER}${_SCOPE_REPO:+/${_SCOPE_REPO}}' exists, and that api.github.com is reachable." >&2
-    exit 1
-  fi
-fi
-
 # RUNNER_HOME is baked as an ENV by the Dockerfile (/home/runner). Prefer it
 # over $HOME so we don't depend on gosu/libcontainer having reset $HOME to the
 # target user's passwd home during the privilege drop.
 cd "${RUNNER_HOME:-${HOME}}/actions-runner"
 
-# --- graceful stop + de-registration (kadenz#890 S-03, kadenz#1256) ----------
-# Covers three paths:
-#   * SIGTERM/SIGINT (docker stop / compose down) — signal trap, then
-#   * ANY script exit, including run.sh crashing on its own — EXIT trap,
-# with an idempotency guard so the two traps never de-register twice.
+# --- configuration left over from an earlier start ----------------------------
+# A container that is restarted (not recreated) keeps its filesystem. If the
+# de-registration did not complete, config.sh would refuse to configure again.
+# With ACCESS_TOKEN we drop the local files and register afresh (--replace takes
+# over the name); without it the existing registration is the only one we have.
+REUSE_REGISTRATION="false"
+if [[ -f .runner ]]; then
+  if [[ -n "${_ACCESS_TOKEN}" ]]; then
+    echo "Found the configuration of an earlier start; registering again."
+    rm -f .runner .runner_migrated .credentials .credentials_migrated .credentials_rsaparams
+  else
+    echo "Found the configuration of an earlier start and no ACCESS_TOKEN; reusing it."
+    REUSE_REGISTRATION="true"
+  fi
+fi
+
+# --- registration-token acquisition ------------------------------------------
+if [[ "${REUSE_REGISTRATION}" != "true" && -z "${_REG_TOKEN}" ]]; then
+  if [[ -z "${_ACCESS_TOKEN}" ]]; then
+    echo "::error::Neither RUNNER_TOKEN nor ACCESS_TOKEN is set." >&2
+    echo "::error::Provide RUNNER_TOKEN (registration token, ~1h validity) or ACCESS_TOKEN (may manage self-hosted runners for this ${_SCOPE_KIND})." >&2
+    exit 1
+  fi
+  echo "RUNNER_TOKEN is empty — minting a fresh ${_SCOPE_KIND}-scoped registration token via the GitHub API..."
+  _REG_TOKEN="$(mint_token registration || true)"
+  if [[ -z "${_REG_TOKEN}" ]]; then
+    echo "::error::Auto-mint failed. Verify that ACCESS_TOKEN may manage self-hosted runners, that the ${_SCOPE_KIND} '${_SCOPE_OWNER}${_SCOPE_REPO:+/${_SCOPE_REPO}}' exists, and that api.github.com is reachable." >&2
+    exit 1
+  fi
+fi
+
+# --- graceful stop + de-registration ------------------------------------------
+# Covers SIGTERM/SIGINT (docker stop / compose down) through the signal trap and
+# every other script exit through the EXIT trap, guarded so it runs only once.
 #
-# Ordering inside cleanup matters: the runner listener is stopped FIRST (so
-# `config.sh remove` cannot overlap a still-running job — see the S-02 note
-# below), then de-registration runs, then PID 1 exits.
-#
-# Token freshness: registration tokens expire after ~1h, so for any
-# non-ephemeral runner that has been up longer (the normal case under
-# `restart: unless-stopped`) the original token can no longer authenticate
-# the removal. If ACCESS_TOKEN (PAT) is provided we mint a FRESH removal
-# token at trap time via the scope-appropriate endpoint (org vs repo,
-# resolved by scope_endpoint). Without a PAT we fall back to the original
-# registration token best-effort and document the limitation: past the first
-# hour the removal will fail and the runner lingers as an offline entry until
-# `--replace` (same RUNNER_NAME) or a manual removal cleans it up.
+# The listener is stopped first, then the runner is de-registered. Registration
+# tokens expire after about an hour, so with ACCESS_TOKEN a fresh removal token
+# is minted here; without it the registration token is tried, and past the first
+# hour the runner stays listed as offline until --replace (same RUNNER_NAME) or
+# a manual removal.
 RUNNER_PID=""
 CLEANUP_DONE="false"
 
@@ -366,29 +338,29 @@ cleanup() {
     fi
   fi
 
-  # (2) De-register with the freshest token available.
+  # (2) De-register with the freshest token available. Without a `.runner`
+  # file nothing is configured (never registered, or an ephemeral runner that
+  # already removed itself).
+  [[ -f .runner ]] || return 0
   local remove_token=""
   if [[ -n "${_ACCESS_TOKEN}" ]]; then
     echo "Minting a fresh ${_SCOPE_KIND}-scoped removal token via the GitHub API..."
     remove_token="$(fetch_removal_token || true)"
     [[ -z "${remove_token}" ]] && \
-      echo "Could not mint a removal token (PAT lacks the required scope, or API unreachable) — falling back to the registration token." >&2
+      echo "Could not mint a removal token (ACCESS_TOKEN lacks the permission, or API unreachable) — falling back to the registration token." >&2
   fi
   if [[ -z "${remove_token}" ]]; then
-    # Known limitation: registration tokens expire after ~1h. For a runner
-    # that has been up longer, this call fails and the runner remains listed
-    # offline until --replace or manual removal. Provide ACCESS_TOKEN to make
-    # de-registration reliable, or use EPHEMERAL=true.
     remove_token="${_REG_TOKEN}"
+  fi
+  if [[ -z "${remove_token}" ]]; then
+    echo "No token to de-register with; remove the runner manually if it lingers." >&2
+    return 0
   fi
 
   echo "De-registering runner '${RUNNER_NAME}'..."
-  # S-02 (accepted residual): config.sh offers no stdin/env token input, so
-  # the token appears in this process's argument vector for the duration of
-  # the remove call, readable by same-UID processes in this PID namespace.
-  # Exposure is bounded by stopping the listener BEFORE this call (no job
-  # code runs concurrently) and by the token's 1h expiry.
-  ./config.sh remove --token "${remove_token}" || \
+  # The token goes in through the environment of this one command
+  # (ACTIONS_RUNNER_INPUT_*, read and masked by the runner), not as an argument.
+  ACTIONS_RUNNER_INPUT_TOKEN="${remove_token}" ./config.sh remove || \
     echo "De-registration failed (token expired or already removed); remove manually if it lingers." >&2
 }
 
@@ -407,17 +379,11 @@ trap cleanup EXIT
 # --- (re)register --------------------------------------------------------
 # --replace re-uses the name if a stale registration exists. --unattended
 # avoids interactive prompts. --disableupdate keeps the runner version pinned
-# to the baked binary (auto-update would defeat the point of a pinned image).
-#
-# S-02 (accepted residual): config.sh accepts the token only as a CLI
-# argument (no stdin/env alternative upstream), so it is briefly visible in
-# the process argument vector. Registration happens before any job runs, so
-# no untrusted same-UID reader exists at this point; the environment scrub
-# above (S-01) plus the token's 1h expiry bound the remaining exposure.
+# to the baked binary; GitHub stops assigning jobs to a runner that stays
+# outdated for too long, so pull newer images regularly.
 build_config_args() {
   CONFIG_ARGS=(
     --url "${RUNNER_URL}"
-    --token "${_REG_TOKEN}"
     --name "${RUNNER_NAME}"
     --labels "${RUNNER_LABELS}"
     --runnergroup "${RUNNER_GROUP}"
@@ -431,29 +397,35 @@ build_config_args() {
   fi
 }
 
-build_config_args
-echo "Registering runner '${RUNNER_NAME}' (labels: ${RUNNER_LABELS}) against ${RUNNER_URL}"
-if ! ./config.sh "${CONFIG_ARGS[@]}"; then
-  # config.sh refused. Common causes: the supplied RUNNER_TOKEN is expired
-  # (>1h since mint), the runner name is already-registered against a
-  # different scope after a migration (repo -> org), or the API rejected the
-  # token for another reason. If ACCESS_TOKEN is available, mint a fresh
-  # registration token and retry ONCE — transparently, so a container
-  # recreate after a token expiry does not crash-loop (kadenz#1256).
+# The registration token is passed like the removal token above: in the
+# environment of this command only, never as an argument.
+configure_runner() {
+  ACTIONS_RUNNER_INPUT_TOKEN="${_REG_TOKEN}" ./config.sh "${CONFIG_ARGS[@]}"
+}
+
+register_runner() {
+  build_config_args
+  echo "Registering runner '${RUNNER_NAME}' (labels: ${RUNNER_LABELS}) against ${RUNNER_URL}"
+  if configure_runner; then
+    return 0
+  fi
+  # config.sh refused, for example because the supplied RUNNER_TOKEN expired.
+  # With ACCESS_TOKEN, mint a fresh registration token and retry once.
   if [[ -z "${_ACCESS_TOKEN}" ]]; then
-    echo "::error::config.sh failed and ACCESS_TOKEN is not set — cannot auto-recover. Provide a fresh RUNNER_TOKEN or a PAT." >&2
+    echo "::error::config.sh failed and ACCESS_TOKEN is not set — cannot auto-recover. Provide a fresh RUNNER_TOKEN or ACCESS_TOKEN." >&2
     exit 1
   fi
   echo "config.sh refused the supplied registration token. Minting a fresh ${_SCOPE_KIND}-scoped token and retrying once..."
-  fresh="$(mint_token registration || true)"
-  if [[ -z "${fresh}" ]]; then
+  _REG_TOKEN="$(mint_token registration || true)"
+  if [[ -z "${_REG_TOKEN}" ]]; then
     echo "::error::Fresh registration-token mint failed on retry — giving up." >&2
     exit 1
   fi
-  _REG_TOKEN="${fresh}"
-  unset fresh
-  build_config_args
-  ./config.sh "${CONFIG_ARGS[@]}"
+  configure_runner
+}
+
+if [[ "${REUSE_REGISTRATION}" != "true" ]]; then
+  register_runner
 fi
 
 # run.sh in the background + `wait` so the traps can fire on signal.

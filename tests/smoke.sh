@@ -76,29 +76,29 @@ section "parse_runner_scope"
 out="$(
   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
     source '${ENTRYPOINT}'
-    parse_runner_scope 'https://github.com/kadenz-live' \
+    parse_runner_scope 'https://github.com/example-org' \
       && printf '%s|%s|%s\n' \"\${_SCOPE_KIND}\" \"\${_SCOPE_OWNER}\" \"\${_SCOPE_REPO}\"
   "
 )"
-assert_eq "org|kadenz-live|" "${out}" "org URL parses to (org, kadenz-live, empty repo)"
+assert_eq "org|example-org|" "${out}" "org URL parses to (org, example-org, empty repo)"
 
 out="$(
   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
     source '${ENTRYPOINT}'
-    parse_runner_scope 'https://github.com/kadenz-live/' \
+    parse_runner_scope 'https://github.com/example-org/' \
       && printf '%s|%s|%s\n' \"\${_SCOPE_KIND}\" \"\${_SCOPE_OWNER}\" \"\${_SCOPE_REPO}\"
   "
 )"
-assert_eq "org|kadenz-live|" "${out}" "org URL with trailing slash parses same as without"
+assert_eq "org|example-org|" "${out}" "org URL with trailing slash parses same as without"
 
 out="$(
   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
     source '${ENTRYPOINT}'
-    parse_runner_scope 'https://github.com/kadenz-live/kadenz' \
+    parse_runner_scope 'https://github.com/example-org/example-repo' \
       && printf '%s|%s|%s\n' \"\${_SCOPE_KIND}\" \"\${_SCOPE_OWNER}\" \"\${_SCOPE_REPO}\"
   "
 )"
-assert_eq "repo|kadenz-live|kadenz" "${out}" "repo URL parses to (repo, kadenz-live, kadenz)"
+assert_eq "repo|example-org|example-repo" "${out}" "repo URL parses to (repo, example-org, example-repo)"
 
 KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
   source '${ENTRYPOINT}'
@@ -108,13 +108,13 @@ assert_rc 1 $? "3-segment URL is rejected"
 
 KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
   source '${ENTRYPOINT}'
-  parse_runner_scope 'https://gitlab.com/kadenz-live/kadenz'
+  parse_runner_scope 'https://gitlab.com/example-org/example-repo'
 " >/dev/null 2>&1
 assert_rc 1 $? "non-github.com URL is rejected"
 
 KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
   source '${ENTRYPOINT}'
-  parse_runner_scope 'http://github.com/kadenz-live'
+  parse_runner_scope 'http://github.com/example-org'
 " >/dev/null 2>&1
 assert_rc 1 $? "plain-http URL is rejected"
 
@@ -123,45 +123,45 @@ section "scope_endpoint"
 out="$(
   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
     source '${ENTRYPOINT}'
-    parse_runner_scope 'https://github.com/kadenz-live'
+    parse_runner_scope 'https://github.com/example-org'
     scope_endpoint registration
   "
 )"
 assert_eq \
-  "https://api.github.com/orgs/kadenz-live/actions/runners/registration-token" \
+  "https://api.github.com/orgs/example-org/actions/runners/registration-token" \
   "${out}" "org registration endpoint"
 
 out="$(
   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
     source '${ENTRYPOINT}'
-    parse_runner_scope 'https://github.com/kadenz-live'
+    parse_runner_scope 'https://github.com/example-org'
     scope_endpoint remove
   "
 )"
 assert_eq \
-  "https://api.github.com/orgs/kadenz-live/actions/runners/remove-token" \
+  "https://api.github.com/orgs/example-org/actions/runners/remove-token" \
   "${out}" "org remove endpoint"
 
 out="$(
   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
     source '${ENTRYPOINT}'
-    parse_runner_scope 'https://github.com/kadenz-live/kadenz'
+    parse_runner_scope 'https://github.com/example-org/example-repo'
     scope_endpoint registration
   "
 )"
 assert_eq \
-  "https://api.github.com/repos/kadenz-live/kadenz/actions/runners/registration-token" \
+  "https://api.github.com/repos/example-org/example-repo/actions/runners/registration-token" \
   "${out}" "repo registration endpoint"
 
 out="$(
   KADENZ_CI_ENTRYPOINT_SOURCE_ONLY=1 bash -c "
     source '${ENTRYPOINT}'
-    parse_runner_scope 'https://github.com/kadenz-live/kadenz'
+    parse_runner_scope 'https://github.com/example-org/example-repo'
     scope_endpoint remove
   "
 )"
 assert_eq \
-  "https://api.github.com/repos/kadenz-live/kadenz/actions/runners/remove-token" \
+  "https://api.github.com/repos/example-org/example-repo/actions/runners/remove-token" \
   "${out}" "repo remove endpoint"
 
 # ---------------------------------------------------------------------------
@@ -192,6 +192,11 @@ setup_stubs() {
   printf 'ARGS:'
   for a in "\$@"; do printf ' %s' "\$a"; done
   printf '\n'
+  for a in "\$@"; do
+    if [[ "\$a" == "@-" ]]; then
+      while IFS= read -r line; do printf 'STDIN: %s\n' "\$line"; done
+    fi
+  done
 } >>"${CURL_LOG}"
 url=""
 for a in "\$@"; do
@@ -216,13 +221,14 @@ STUB_CURL
 {
   printf 'CALL:'
   for a in "\$@"; do printf ' %s' "\$a"; done
-  printf '\n'
+  printf ' | ENV_TOKEN=%s\n' "\${ACTIONS_RUNNER_INPUT_TOKEN:-<unset>}"
 } >>"${CONFIG_LOG}"
 if [[ "\${STUB_CONFIG_FAIL_FIRST:-0}" == "1" && ! -f "${CONFIG_STATE}" ]]; then
   touch "${CONFIG_STATE}"
   echo "stub config.sh: simulated first-call failure" >&2
   exit 1
 fi
+if [[ "\$1" == "remove" ]]; then rm -f .runner; else touch .runner; fi
 exit 0
 STUB_CONFIG
   chmod 755 "${RUNNER_HOME_TMP}/actions-runner/config.sh"
@@ -236,6 +242,14 @@ STUB_CONFIG
   printf 'RUN: pid=%s trap_sig=%s\n' "\$\$" "\${RUNNER_MANUALLY_TRAP_SIG:-unset}"
   printf 'RUNNER_TOKEN=%s\n' "\${RUNNER_TOKEN:-<unset>}"
   printf 'ACCESS_TOKEN=%s\n' "\${ACCESS_TOKEN:-<unset>}"
+  printf 'INPUT_TOKEN=%s\n' "\${ACTIONS_RUNNER_INPUT_TOKEN:-<unset>}"
+  if [[ -r /proc/\$PPID/environ ]]; then
+    if tr '\\0' '\\n' </proc/\$PPID/environ | grep -qE 'pat-fake|pre-supplied-reg'; then
+      printf 'PARENT_ENVIRON=leaked\n'
+    else
+      printf 'PARENT_ENVIRON=clean\n'
+    fi
+  fi
 } >>"${RUN_LOG}"
 exit 0
 STUB_RUN
@@ -268,24 +282,30 @@ section "PHASE 2 — empty RUNNER_TOKEN + ACCESS_TOKEN + org URL (auto-mint)"
 
 setup_stubs
 run_entry \
-  RUNNER_URL="https://github.com/kadenz-live" \
+  RUNNER_URL="https://github.com/example-org" \
   RUNNER_TOKEN="" \
   ACCESS_TOKEN="pat-fake" \
   RUNNER_NAME="test-runner-org" \
   EPHEMERAL="true"
 assert_rc 0 "${RC}" "entrypoint exits 0 with org URL + auto-mint"
 assert_contains "${OUT}" \
-  "Detected runner scope: org (owner='kadenz-live'" \
+  "Detected runner scope: org (owner='example-org'" \
   "scope detection logs org"
 assert_contains "${OUT}" \
   "minting a fresh org-scoped registration token" \
   "auto-mint path is taken when RUNNER_TOKEN is empty"
 assert_contains "$(cat "${CURL_LOG}")" \
-  "https://api.github.com/orgs/kadenz-live/actions/runners/registration-token" \
+  "https://api.github.com/orgs/example-org/actions/runners/registration-token" \
   "mint targets the ORG registration endpoint"
 assert_contains "$(cat "${CONFIG_LOG}")" \
-  "--token stub-reg-XYZ" \
+  "ENV_TOKEN=stub-reg-XYZ" \
   "config.sh receives the freshly-minted registration token"
+assert_not_contains "$(cat "${CONFIG_LOG}")" "--token" \
+  "registration token is not passed on the config.sh command line"
+assert_not_contains "$(grep '^ARGS:' "${CURL_LOG}")" "pat-fake" \
+  "PAT is not on the curl command line"
+assert_contains "$(cat "${CURL_LOG}")" "STDIN: Authorization: Bearer pat-fake" \
+  "PAT reaches curl on stdin"
 assert_not_contains "${OUT}" "stub-reg-XYZ" \
   "fresh registration token is never echoed to entrypoint output"
 assert_not_contains "${OUT}" "pat-fake" \
@@ -300,17 +320,17 @@ section "PHASE 2 — empty RUNNER_TOKEN + ACCESS_TOKEN + repo URL"
 
 setup_stubs
 run_entry \
-  RUNNER_URL="https://github.com/kadenz-live/kadenz" \
+  RUNNER_URL="https://github.com/example-org/example-repo" \
   RUNNER_TOKEN="" \
   ACCESS_TOKEN="pat-fake" \
   RUNNER_NAME="test-runner-repo" \
   EPHEMERAL="true"
 assert_rc 0 "${RC}" "entrypoint exits 0 with repo URL + auto-mint"
 assert_contains "${OUT}" \
-  "Detected runner scope: repo (owner='kadenz-live', repo='kadenz')" \
+  "Detected runner scope: repo (owner='example-org', repo='example-repo')" \
   "scope detection logs repo with owner+repo"
 assert_contains "$(cat "${CURL_LOG}")" \
-  "https://api.github.com/repos/kadenz-live/kadenz/actions/runners/registration-token" \
+  "https://api.github.com/repos/example-org/example-repo/actions/runners/registration-token" \
   "mint targets the REPO registration endpoint"
 teardown_stubs
 
@@ -318,37 +338,45 @@ section "PHASE 2 — EXIT trap uses ORG remove endpoint"
 
 setup_stubs
 run_entry \
-  RUNNER_URL="https://github.com/kadenz-live" \
+  RUNNER_URL="https://github.com/example-org" \
   RUNNER_TOKEN="pre-supplied-reg" \
   ACCESS_TOKEN="pat-fake" \
   RUNNER_NAME="test-runner-org-cleanup" \
   EPHEMERAL="false"
 assert_rc 0 "${RC}" "entrypoint exits 0 through EXIT trap"
 assert_contains "$(cat "${CURL_LOG}")" \
-  "https://api.github.com/orgs/kadenz-live/actions/runners/remove-token" \
+  "https://api.github.com/orgs/example-org/actions/runners/remove-token" \
   "EXIT trap hits ORG remove endpoint"
 assert_not_contains "$(cat "${CURL_LOG}")" \
-  "/repos/kadenz-live" \
+  "/repos/example-org" \
   "EXIT trap does NOT hit any repo endpoint when scope is org"
-assert_contains "$(cat "${CONFIG_LOG}")" "remove --token stub-rem-ABC" \
-  "config.sh remove uses freshly-minted removal token"
+assert_contains "$(cat "${CONFIG_LOG}")" "CALL: remove | ENV_TOKEN=stub-rem-ABC" \
+  "config.sh remove gets the freshly-minted removal token, not on argv"
+assert_contains "$(cat "${RUN_LOG}")" "INPUT_TOKEN=<unset>" \
+  "no token is left in the environment of run.sh"
+if [[ -r /proc/$$/environ ]]; then
+  assert_contains "$(cat "${RUN_LOG}")" "PARENT_ENVIRON=clean" \
+    "the entrypoint's /proc environ holds no token"
+else
+  printf '  SKIP /proc environ check (no procfs on this system)\n'
+fi
 teardown_stubs
 
 section "PHASE 2 — EXIT trap uses REPO remove endpoint"
 
 setup_stubs
 run_entry \
-  RUNNER_URL="https://github.com/kadenz-live/kadenz" \
+  RUNNER_URL="https://github.com/example-org/example-repo" \
   RUNNER_TOKEN="pre-supplied-reg" \
   ACCESS_TOKEN="pat-fake" \
   RUNNER_NAME="test-runner-repo-cleanup" \
   EPHEMERAL="false"
 assert_rc 0 "${RC}" "entrypoint exits 0 through EXIT trap (repo)"
 assert_contains "$(cat "${CURL_LOG}")" \
-  "https://api.github.com/repos/kadenz-live/kadenz/actions/runners/remove-token" \
+  "https://api.github.com/repos/example-org/example-repo/actions/runners/remove-token" \
   "EXIT trap hits REPO remove endpoint when scope is repo"
 assert_not_contains "$(cat "${CURL_LOG}")" \
-  "/orgs/kadenz-live" \
+  "/orgs/example-org" \
   "EXIT trap does NOT hit any org endpoint when scope is repo"
 teardown_stubs
 
@@ -356,7 +384,7 @@ section "PHASE 2 — config.sh failure triggers one-shot fresh-mint retry"
 
 setup_stubs
 run_entry \
-  RUNNER_URL="https://github.com/kadenz-live" \
+  RUNNER_URL="https://github.com/example-org" \
   RUNNER_TOKEN="stale-token" \
   ACCESS_TOKEN="pat-fake" \
   RUNNER_NAME="test-runner-retry" \
@@ -375,7 +403,7 @@ section "PHASE 2 — malformed RUNNER_URL fails loud early"
 
 setup_stubs
 run_entry \
-  RUNNER_URL="https://gitlab.com/kadenz-live/kadenz" \
+  RUNNER_URL="https://gitlab.com/example-org/example-repo" \
   RUNNER_TOKEN="whatever"
 assert_rc 1 "${RC}" "entrypoint exits 1 on non-github.com URL"
 assert_contains "${OUT}" "does not match either supported shape" \
@@ -393,10 +421,59 @@ section "PHASE 2 — neither RUNNER_TOKEN nor ACCESS_TOKEN fails loud"
 
 setup_stubs
 run_entry \
-  RUNNER_URL="https://github.com/kadenz-live"
+  RUNNER_URL="https://github.com/example-org"
 assert_rc 1 "${RC}" "entrypoint exits 1 with no token at all"
 assert_contains "${OUT}" "Neither RUNNER_TOKEN nor ACCESS_TOKEN is set" \
   "error message names both env vars"
+teardown_stubs
+
+section "PHASE 2 — missing RUNNER_URL fails (no default target)"
+
+setup_stubs
+run_entry \
+  RUNNER_TOKEN="whatever"
+assert_rc 1 "${RC}" "entrypoint exits 1 without RUNNER_URL"
+assert_contains "${OUT}" "does not match either supported shape" \
+  "error message explains the expected URL"
+teardown_stubs
+
+section "PHASE 2 — failed registration does not try to de-register"
+
+setup_stubs
+run_entry \
+  RUNNER_URL="https://github.com/example-org" \
+  RUNNER_TOKEN="stale-token" \
+  STUB_CONFIG_FAIL_FIRST="1"
+assert_rc 1 "${RC}" "entrypoint exits 1 when registration fails without ACCESS_TOKEN"
+assert_not_contains "$(cat "${CONFIG_LOG}")" "CALL: remove" \
+  "no removal call for a runner that was never registered"
+teardown_stubs
+
+section "PHASE 2 — leftover configuration with ACCESS_TOKEN registers again"
+
+setup_stubs
+touch "${RUNNER_HOME_TMP}/actions-runner/.runner"
+run_entry \
+  RUNNER_URL="https://github.com/example-org" \
+  ACCESS_TOKEN="pat-fake" \
+  EPHEMERAL="true"
+assert_rc 0 "${RC}" "entrypoint starts over a leftover configuration"
+assert_contains "${OUT}" "registering again" "leftover configuration is reported"
+assert_contains "$(cat "${CONFIG_LOG}")" "--replace" "runner is registered again"
+teardown_stubs
+
+section "PHASE 2 — leftover configuration without ACCESS_TOKEN is reused"
+
+setup_stubs
+touch "${RUNNER_HOME_TMP}/actions-runner/.runner"
+run_entry \
+  RUNNER_URL="https://github.com/example-org" \
+  RUNNER_TOKEN="pre-supplied-reg"
+assert_rc 0 "${RC}" "entrypoint starts with the existing registration"
+assert_contains "${OUT}" "reusing it" "reuse is reported"
+assert_not_contains "$(cat "${CONFIG_LOG}")" "--replace" \
+  "config.sh is not asked to configure again"
+assert_contains "$(cat "${RUN_LOG}")" "RUN:" "the listener is started"
 teardown_stubs
 
 # ---------------------------------------------------------------------------
