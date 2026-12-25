@@ -1,53 +1,36 @@
-# syntax=docker/dockerfile:1.9
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
-# ci — custom self-hosted GitHub Actions runner image for the Kadenz CI pool.
+# ci - self-hosted GitHub Actions runner image, published as
+# ghcr.io/kadenz-live/ci. It carries the toolchain that jobs for a Rails +
+# Playwright + infrastructure-as-code project expect to find on a runner
+# (default label `kadenz-ci`).
 #
-# This image bakes the full toolchain the kadenz-live/kadenz workflows assume
-# pre-installed on a runner labelled `kadenz-ci`
-# (`runs-on: [self-hosted, Linux, X64, kadenz-ci]`). It replaces the generic
-# `myoung34/github-runner:latest` image used by the Docker runners, which
-# lacks gitleaks, the Playwright system libs, the native-gem build chain, etc.
-#
-# Source-of-truth for the pinned versions below is the Kadenz monorepo's
-# Ansible roles, which provision the bare-metal / VM runners identically:
-#   infra/ansible/roles/github_runner/defaults/main.yml   (runner binary + SHA)
-#   infra/ansible/roles/runner_toolchain/defaults/main.yml (apt pkgs, hcloud)
-#   infra/ansible/roles/runner_gitleaks/defaults/main.yml  (gitleaks + SHA)
-# Keep this image and those roles in lock-step so a `kadenz-ci` job behaves
-# identically whether it lands on a bare-metal / VM runner or a Docker runner.
-#
-# Target platform: linux/amd64 only (all runner hosts are x86_64).
+# Target platform: linux/amd64 only.
 
-# Ubuntu 24.04 (noble) base — matches the bare-metal / VM runner's host OS, so the
-# Playwright `nativeDeps` package names (the `t64` time64 ABI variants) and
-# the `libvips42` package resolve identically. Pinned by digest, not by the
-# floating `:24.04` tag, so a base-image refresh is an explicit, reviewable
-# bump rather than a silent drift.
-#
-# Manifest-list digest for ubuntu:24.04, resolved 2026-06-30 (buildx selects
-# the linux/amd64 child automatically). Re-pin on a deliberate base bump:
-# `docker buildx imagetools inspect ubuntu:24.04`.
-FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca03082da254
+# Ubuntu 24.04 (noble) base, pinned by digest (tag noble-20261214), so a base
+# refresh is an explicit, reviewable change. The Playwright system packages
+# below use the noble `t64` names.
+# Manifest-list digest; buildx selects the linux/amd64 child.
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # --- Build-time pins -------------------------------------------------------
-# Mirror infra/ansible/roles/*/defaults/main.yml. Bump version + checksum
-# together (see README "Bumping a tool version"). Each download is SHA-256
-# verified before it is trusted.
-ARG RUNNER_VERSION=2.335.1
-ARG RUNNER_SHA256=4ef2f25285f0ae4477f1fe1e346db76d2f3ebf03824e2ddd1973a2819bf6c8cf
+# Bump version and checksum together (see README "Bumping a tool version").
+# Each download is SHA-256 verified before it is used.
+ARG RUNNER_VERSION=2.339.1
+ARG RUNNER_SHA256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 
 ARG GITLEAKS_VERSION=8.21.2
 ARG GITLEAKS_SHA256=5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
 
-ARG HCLOUD_VERSION=1.66.0
-ARG HCLOUD_SHA256=8b1a8598858232c491f58cbf65ce1bd0ec6f725114bb62ec967a20ab03e29a86
+ARG HCLOUD_VERSION=1.72.1
+ARG HCLOUD_SHA256=5b2fa697a333166b316444524d0e3763c9f94240d079acdef9519666c6a74a10
 
-# trivy — see infra/ansible/roles/runner_toolchain/defaults/main.yml
-# (kadenz#1186) for the full rationale, including the important caveat
-# that pre-installing trivy alone does not stop aquasecurity/trivy-action
-# from calling its own setup-trivy step by default.
-ARG TRIVY_VERSION=0.72.0
-ARG TRIVY_SHA256=bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea
+# gitleaks and trivy are scanners: their versions follow what the consuming
+# project's workflows run, not the newest upstream release, so that a job gets
+# the same findings wherever it runs. trivy 0.70.0 is the default of
+# aquasecurity/trivy-action v0.36.0.
+ARG TRIVY_VERSION=0.70.0
+ARG TRIVY_SHA256=8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
 
 # Non-root runner user, per actions-runner convention. UID/GID 1001 keeps it
 # clear of the base image's default `ubuntu` user (UID 1000).
@@ -59,7 +42,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     RUNNER_HOME=/home/runner \
     # ruby/setup-ruby + actions/setup-node populate this tree on a self-hosted
     # runner; pre-create with runner ownership so the actions don't try to
-    # chown a root-owned path and fail (mirrors runner_toolchain role).
+    # chown a root-owned path and fail.
     AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache
 
 # --- Base apt layer --------------------------------------------------------
@@ -90,9 +73,8 @@ RUN set -eux; \
       # --- JS-based composite actions (setup-terraform wrapper, setup-tflint,
       #     actions/cache, upload-artifact) shell out to a system node + unzip ---
       nodejs \
-      # sigstore/cosign-installer shells out to envsubst at install time
-      # (release.yml "Install cosign" step on kadenz-build jobs); gettext-base
-      # ships envsubst without pulling in the full gettext toolchain.
+      # sigstore/cosign-installer shells out to envsubst at install time;
+      # gettext-base ships envsubst without the full gettext toolchain.
       gettext-base \
       # --- native-gem build chain. Ruby itself is provided per-job by
       #     ruby/setup-ruby; these are the headers/libs its native gems
@@ -108,12 +90,11 @@ RUN set -eux; \
       libgmp-dev \
       libxml2-dev \
       libxslt1-dev \
-      # --- Rails ActiveStorage / image_processing -> libvips backend
-      #     (web/api Gemfile pins ruby-vips) ---
+      # --- Rails ActiveStorage / image_processing -> libvips backend ---
       libvips42 \
       # --- Playwright chromium system deps (Ubuntu 24.04 noble, time64 ABI).
       #     Source: microsoft/playwright nativeDeps.ts ubuntu24.04-x64-chromium.
-      #     Bump when the playwright npm dep majors in web/frontend or e2e. ---
+      #     Revisit on a new Playwright major. ---
       libasound2t64 \
       libatk-bridge2.0-0t64 \
       libatk1.0-0t64 \
@@ -146,11 +127,10 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 # --- Docker CLI + buildx ---------------------------------------------------
-# Jobs use service containers (postgres/redis in api.yml) and the release
-# build-push-action talks to a Docker daemon. We install ONLY the client +
-# buildx plugin — the daemon is provided by the host (the Docker runner's compose
-# bind-mounts /var/run/docker.sock; the bare-metal / VM runner runs dockerd). Installed from
-# the official Docker apt repo, pinned to the noble channel.
+# Only the client and plugins. There is no daemon in the image: jobs that need
+# Docker require the host's socket to be mounted, which is off by default (see
+# README "The Docker socket"). Installed from the official Docker apt
+# repository, noble channel.
 RUN set -eux; \
     install -m 0755 -d /etc/apt/keyrings; \
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
@@ -167,8 +147,7 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 # --- gh CLI (cli/cli upstream apt repo) ------------------------------------
-# Used by the release deploy job (`gh workflow run`) and the Dependabot
-# auto-merge cron (`gh pr list / merge`). Ubuntu's bundled `gh` lags upstream.
+# Ubuntu's bundled `gh` lags upstream.
 RUN set -eux; \
     install -m 0755 -d /etc/apt/keyrings; \
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
@@ -181,8 +160,7 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 # --- gitleaks (SHA-256 pinned) ---------------------------------------------
-# gitleaks.yml runs the binary directly (the action needs a paid licence in a
-# private org). Pinned to match runner_gitleaks role defaults.
+# For workflows that run the binary directly.
 RUN set -eux; \
     cd /tmp; \
     curl -fsSL -o gitleaks.tar.gz \
@@ -194,8 +172,7 @@ RUN set -eux; \
     gitleaks version
 
 # --- hcloud CLI (SHA-256 pinned) -------------------------------------------
-# IaC workflows shell out to `hcloud` for server discovery.
-# Pinned to match runner_toolchain role defaults.
+# For infrastructure workflows against Hetzner Cloud.
 RUN set -eux; \
     cd /tmp; \
     curl -fsSL -o hcloud.tar.gz \
@@ -207,10 +184,8 @@ RUN set -eux; \
     hcloud version
 
 # --- trivy (SHA-256 pinned) -------------------------------------------------
-# Pre-installed system-wide so `trivy` resolves on PATH regardless of
-# aquasecurity/trivy-action's own setup-trivy step (kadenz#1186 —
-# 'trivy: command not found', exit 127, on a subset of
-# kadenz-ci runners). Pinned to match runner_toolchain role defaults.
+# On PATH system-wide, for steps that run `trivy` directly or call
+# aquasecurity/trivy-action with `skip-setup-trivy: true`.
 RUN set -eux; \
     cd /tmp; \
     curl -fsSL -o trivy.tar.gz \
@@ -231,8 +206,6 @@ RUN set -eux; \
     chown -R "${RUNNER_USER}:${RUNNER_USER}" "${AGENT_TOOLSDIRECTORY}"
 
 # --- actions/runner binary (SHA-256 pinned) --------------------------------
-# Pinned to match github_runner role defaults so all runner hosts run the
-# identical runner version.
 RUN set -eux; \
     mkdir -p "${RUNNER_HOME}/actions-runner"; \
     cd "${RUNNER_HOME}/actions-runner"; \
@@ -248,38 +221,22 @@ RUN set -eux; \
     chown -R "${RUNNER_USER}:${RUNNER_USER}" "${RUNNER_HOME}"
 
 # --- Entrypoint ------------------------------------------------------------
-# config.sh / run.sh registration + start is handled by this script. It is a
-# thin wrapper so the Docker runner's compose can pass RUNNER_TOKEN / RUNNER_URL /
-# RUNNER_NAME / RUNNER_LABELS as env, mirroring the myoung34 interface this
-# image replaces.
-COPY --chown=${RUNNER_USER}:${RUNNER_USER} entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.sh
+# Owned by root and not writable by the runner user: it starts as root on every
+# container start, so job code must not be able to change it.
+COPY --chown=root:root --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 
 WORKDIR ${RUNNER_HOME}/actions-runner
 
-# The container starts as ROOT — but ONLY for a brief setup phase. The
-# entrypoint:
-#   1. inspects the bind-mounted /var/run/docker.sock, creates a host-matching
-#      group for its GID, and adds `runner` to it (so the non-root runner can
-#      talk to the host Docker daemon — RSpec self-manages postgres/redis via
-#      `docker run` since kadenz#902), then
-#   2. immediately drops to the unprivileged `runner` user via `gosu` and execs
-#      the runner.
-# The runner job process therefore NEVER runs as root (RUNNER_ALLOW_RUNASROOT
-# is intentionally left unset/off) — root exists only long enough to perform
-# the GID grant that a Dockerfile-time chown cannot (the socket's host GID is
-# unknowable until the bind-mount is present at container start).
+# The container starts as root for one reason: if a Docker socket is mounted,
+# the entrypoint has to add the runner user to the socket's group, whose GID is
+# unknown until then. It drops to the unprivileged `runner` user via `gosu`
+# before registering or running anything (RUNNER_ALLOW_RUNASROOT stays unset).
 #
 # Bake the runner user name into the image env so the entrypoint knows which
 # user to gosu-drop to without re-deriving it from /etc/passwd.
 ENV RUNNER_USER=${RUNNER_USER}
 
-# Graceful de-registration is handled inside entrypoint.sh via SIGTERM/SIGINT
-# + EXIT traps (preserved across the gosu drop). The entrypoint also scrubs
-# RUNNER_TOKEN / ACCESS_TOKEN from the environment before the runner starts so
-# job processes never inherit them — see kadenz#890 and README "Security notes".
-# The entrypoint detects org-scoped vs repo-scoped runners from RUNNER_URL and
-# auto-mints fresh registration + removal tokens from ACCESS_TOKEN when set,
-# so a container recreate past the 1h registration-token expiry is hands-off
-# (kadenz#1256).
+# The entrypoint registers the runner from RUNNER_URL plus RUNNER_TOKEN or
+# ACCESS_TOKEN, keeps both tokens out of job processes and de-registers the
+# runner when the container stops. See README "Security notes".
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
