@@ -22,8 +22,13 @@ docker buildx imagetools inspect ghcr.io/kadenz-live/ci:latest --format '{{ json
 docker buildx imagetools inspect ghcr.io/kadenz-live/ci:latest --format '{{ json .Provenance }}'
 ```
 
-The release pipeline does not scan the image for vulnerabilities. Scan it with
-your own tooling if you need a gate.
+## Vulnerability scan
+
+Before an image is pushed, the pipeline scans it with the Trivy binary pinned in
+the image ([`scripts/scan-image.sh`](https://github.com/kadenz-live/kadenz-ci/blob/main/scripts/scan-image.sh));
+pull requests run the same scan. The job summary lists the findings. A CRITICAL
+finding that has a fix stops the build, and there is no ignore list. Other
+findings do not stop a release: check the summary, or scan with your own rules.
 
 ## Releases
 
@@ -31,28 +36,24 @@ your own tooling if you need a gate.
   03:00 UTC and a manual dispatch each cut a new patch, publish
   `vX.Y.Z`, `X.Y`, `X`, `latest` and `sha-<gitsha>`, sign the digest, create a
   GitHub Release and update the [changelog](changelog.md).
-- The build reuses cached layers. A release without a change to the Dockerfile
-  or the entrypoint contains the same software as the one before; it does not by
-  itself bring newer packages.
+- The daily and manual runs build without the layer cache, so apt packages are
+  fetched and upgraded again. A push to `main` may reuse cached layers.
 
 ## Pinning
 
 - The Ubuntu base image is pinned by digest.
-- Every downloaded binary (actions/runner, gitleaks, hcloud, Trivy) is checked
-  against a SHA-256.
+- Every downloaded archive (actions/runner, Node.js, gitleaks, hcloud, Trivy) is
+  checked against a SHA-256.
 - Packages from the Ubuntu, Docker and GitHub CLI apt repositories are not
-  pinned; they are the versions current when the layer was built.
+  pinned; they are the versions current when the layer was built, including
+  upgrades of the packages in the base image.
 - Workflow actions are pinned by commit SHA.
   [Dependabot](https://github.com/kadenz-live/kadenz-ci/blob/main/.github/dependabot.yml)
   proposes new action versions and base image digests.
 
 ## Scanner versions
 
-gitleaks `8.21.2` and Trivy `0.70.0` follow the versions of the workflows the
-image serves, so that a scan gives the same result on the runner as elsewhere.
-Newer upstream releases exist. Trivy 0.70.0 has published advisories fixed in
-later releases
-([GHSA-mcj4-mphf-j9ff](https://github.com/aquasecurity/trivy/security/advisories/GHSA-mcj4-mphf-j9ff),
-[GHSA-8rc5-4fr6-64pw](https://github.com/aquasecurity/trivy/security/advisories/GHSA-8rc5-4fr6-64pw)),
-which concern artifacts or plugins from untrusted sources. Do not point it at
-such sources, or install a newer Trivy in your job.
+gitleaks `8.21.2` follows the version of the workflows the image serves, so that
+a scan gives the same result on the runner as elsewhere; newer upstream releases
+exist. Trivy is kept current because of its own security fixes, so it can differ
+from the version a workflow installs itself.

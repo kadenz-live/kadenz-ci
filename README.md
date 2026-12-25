@@ -78,9 +78,11 @@ Pin a digest if you need exactly the same bytes every time.
 
 [`build.yml`](.github/workflows/build.yml) builds and releases on every push to
 `main`, daily at 03:00 UTC and on manual dispatch, each time as a new patch
-version. The build reuses cached layers, so a release without a change in this
-repository contains the same software as the one before. Updates arrive through
-changes to the base image digest and the pinned versions.
+version. The daily and manual runs build without the layer cache and upgrade the
+Ubuntu packages, so they carry the fixes published since the last build. The
+pinned downloads change only through a change in this repository. Every image is
+scanned with Trivy before it is pushed; a CRITICAL finding with a fix stops the
+release.
 
 **Verify the signature** before you run an image (Cosign 3):
 
@@ -101,20 +103,19 @@ tokens better protected inside the container.
 | Ubuntu | 24.04, pinned by digest | Base image. |
 | actions/runner | `2.339.1` (SHA-256 pinned) | The runner agent. |
 | gitleaks | `8.21.2` (SHA-256 pinned) | Secret scanning. |
-| Trivy | `0.70.0` (SHA-256 pinned) | Vulnerability scanning. |
+| Trivy | `0.77.0` (SHA-256 pinned) | Vulnerability scanning. |
 | hcloud CLI | `1.72.1` (SHA-256 pinned) | Hetzner Cloud workflows. |
 | Docker CLI, buildx, compose | Docker apt repository | Image builds and service containers, daemon from the host. |
 | gh CLI | GitHub CLI apt repository | Workflow and pull request automation. |
-| Node.js | Ubuntu package (18.x) | For actions that call `node`; use `actions/setup-node` for a current release. |
+| Node.js and npm | `26.15.1` from nodejs.org (SHA-256 pinned) | For run steps that call `node` without `actions/setup-node`. |
 | libvips | Ubuntu package | Image processing (`ruby-vips`). |
 | Chromium system libraries, `fonts-liberation` | Ubuntu packages | Playwright without `--with-deps`. |
 | Native-gem build chain, Python 3, `jq`, `git`, `curl` | Ubuntu packages | General CI plumbing. |
 
-Ruby, Terraform, tflint, a current Node.js, Ansible, checkov, cosign and syft are
-not included; jobs bring them through `setup-*` actions or action containers.
+Ruby, Terraform, tflint, Ansible, checkov, cosign and syft are not included; jobs bring them through `setup-*` actions or action containers.
 
-gitleaks and Trivy deliberately follow the versions used by the workflows the
-image serves, not the newest upstream release; see
+gitleaks deliberately follows the version used by the workflows the image
+serves, not the newest upstream release; see
 [Supply chain](https://kadenz-live.github.io/kadenz-ci/supply-chain/#scanner-versions).
 
 ## Security notes
@@ -133,8 +134,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 1. Change the version **and** its SHA-256 in the [`Dockerfile`](Dockerfile),
    taking the checksum from the project's own release page.
-2. For gitleaks and Trivy, change the version together with the workflows that
-   use them, so that both report the same findings.
+2. For gitleaks, change the version together with the workflows that use it, so
+   that both report the same findings.
 3. Open a pull request. [`test.yml`](.github/workflows/test.yml) builds the image
    and checks the versions; merging releases it.
 
