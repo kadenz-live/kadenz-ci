@@ -25,12 +25,13 @@ ARG GITLEAKS_SHA256=5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316
 ARG HCLOUD_VERSION=1.72.1
 ARG HCLOUD_SHA256=5b2fa697a333166b316444524d0e3763c9f94240d079acdef9519666c6a74a10
 
-# gitleaks and trivy are scanners: their versions follow what the consuming
-# project's workflows run, not the newest upstream release, so that a job gets
-# the same findings wherever it runs. trivy 0.70.0 is the default of
-# aquasecurity/trivy-action v0.36.0.
-ARG TRIVY_VERSION=0.70.0
-ARG TRIVY_SHA256=8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
+ARG TRIVY_VERSION=0.77.0
+ARG TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+
+# Node.js: the major version the consuming workflows set up (26), from
+# nodejs.org. The checksum is the line in the release's SHASUMS256.txt.
+ARG NODE_VERSION=26.15.1
+ARG NODE_SHA256=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
 
 # Non-root runner user, per actions-runner convention. UID/GID 1001 keeps it
 # clear of the base image's default `ubuntu` user (UID 1000).
@@ -48,8 +49,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # --- Base apt layer --------------------------------------------------------
 # Grouped by purpose so the next maintainer can tell why each package is here.
 # A single RUN keeps the layer count low and the apt cache out of the image.
+# `upgrade` brings the packages of the pinned base image up to date; `install`
+# alone would leave them at the state of the digest.
 RUN set -eux; \
     apt-get update; \
+    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends \
       # --- runner + generic CI plumbing ---
       ca-certificates \
@@ -70,9 +74,6 @@ RUN set -eux; \
       # apt (noble universe) keeps it patched via the base-image refresh; no
       # separate SHA pin to maintain.
       gosu \
-      # --- JS-based composite actions (setup-terraform wrapper, setup-tflint,
-      #     actions/cache, upload-artifact) shell out to a system node + unzip ---
-      nodejs \
       # sigstore/cosign-installer shells out to envsubst at install time;
       # gettext-base ships envsubst without the full gettext toolchain.
       gettext-base \
@@ -195,6 +196,20 @@ RUN set -eux; \
     install -m 0755 trivy /usr/local/bin/trivy; \
     rm -f trivy trivy.tar.gz; \
     trivy --version
+
+# --- Node.js (SHA-256 pinned) ----------------------------------------------
+# A `node` on PATH for run steps that call it before, or without,
+# actions/setup-node, such as the wrapper of hashicorp/setup-terraform.
+# JavaScript actions themselves use the Node bundled with the runner.
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o node.tar.xz \
+      "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"; \
+    echo "${NODE_SHA256}  node.tar.xz" | sha256sum -c -; \
+    tar -xJf node.tar.xz -C /usr/local --strip-components=1 --no-same-owner; \
+    rm -f node.tar.xz; \
+    node --version; \
+    npm --version
 
 # --- Non-root runner user --------------------------------------------------
 RUN set -eux; \
