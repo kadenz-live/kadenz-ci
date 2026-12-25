@@ -102,7 +102,7 @@ tokens better protected inside the container.
 | --- | --- | --- |
 | Ubuntu | 24.04, pinned by digest | Base image. |
 | actions/runner | `2.339.1` (SHA-256 pinned) | The runner agent. |
-| gitleaks | `8.21.2` (SHA-256 pinned) | Secret scanning. |
+| gitleaks | `8.30.1` (SHA-256 pinned) | Secret scanning. |
 | Trivy | `0.77.0` (SHA-256 pinned) | Vulnerability scanning. |
 | hcloud CLI | `1.72.1` (SHA-256 pinned) | Hetzner Cloud workflows. |
 | Docker CLI, buildx, compose | Docker apt repository | Image builds and service containers, daemon from the host. |
@@ -114,8 +114,7 @@ tokens better protected inside the container.
 
 Ruby, Terraform, tflint, Ansible, checkov, cosign and syft are not included; jobs bring them through `setup-*` actions or action containers.
 
-gitleaks deliberately follows the version used by the workflows the image
-serves, not the newest upstream release; see
+A workflow that needs one particular scanner version should install it itself; see
 [Supply chain](https://kadenz-live.github.io/kadenz-ci/supply-chain/#scanner-versions).
 
 ## Security notes
@@ -134,10 +133,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 1. Change the version **and** its SHA-256 in the [`Dockerfile`](Dockerfile),
    taking the checksum from the project's own release page.
-2. For gitleaks, change the version together with the workflows that use it, so
-   that both report the same findings.
-3. Open a pull request. [`test.yml`](.github/workflows/test.yml) builds the image
-   and checks the versions; merging releases it.
+2. Open a pull request. [`test.yml`](.github/workflows/test.yml) builds the image,
+   checks the versions and scans it; merging releases it.
 
 The base image digest and the actions are updated by
 [Dependabot](.github/dependabot.yml). The runner does not update itself, and
