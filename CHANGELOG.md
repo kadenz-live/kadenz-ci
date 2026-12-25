@@ -14,6 +14,24 @@ work resumed; published images stayed available in the meantime.
 
 gitleaks is no longer in the image (its binaries carry CVE-2025-68121, critical): workflows that need it install their own pinned version.
 
+## [1.0.165] - 2026-12-25
+
+### Added
+
+- Maintain the runner image again (#41) (a29a674)
+
+### Docs
+
+- State that only the runner image is retired, not the repository (#40) (5834e1b)
+
+### Build & CI
+
+- Bump mkdocs-material to 9.8.2 (#39) (75ef5eb)
+
+### Chores
+
+- Retire the self-hosted runner image (#37) (e63d4e5)
+
 ## [1.0.87] - 2026-09-22
 
 ### Chores
