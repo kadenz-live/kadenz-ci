@@ -53,6 +53,7 @@ findings do not stop a release: check the summary, or scan with your own rules.
 
 ## Scanner versions
 
-gitleaks and Trivy are kept current because of their own security fixes, so
-they can differ from the version a workflow uses elsewhere. A workflow that
-needs identical scan results should install its pinned version itself.
+gitleaks `8.21.2` follows the version of the workflows the image serves, so that
+a scan gives the same result on the runner as elsewhere; newer upstream releases
+exist. Trivy is kept current because of its own security fixes, so it can differ
+from the version a workflow installs itself.
