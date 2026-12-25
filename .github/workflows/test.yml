@@ -105,7 +105,6 @@ jobs:
             grep -qF -- "$2" <<<"$3"
           }
           check runner "$(pin RUNNER_VERSION)" "$(in_image /home/runner/actions-runner/bin/Runner.Listener --version)"
-          check gitleaks "$(pin GITLEAKS_VERSION)" "$(in_image gitleaks version)"
           check hcloud "$(pin HCLOUD_VERSION)" "$(in_image hcloud version)"
           check trivy "$(pin TRIVY_VERSION)" "$(in_image trivy --version)"
           check node "v$(pin NODE_VERSION)" "$(in_image node --version)"

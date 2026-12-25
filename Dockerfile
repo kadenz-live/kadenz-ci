@@ -19,9 +19,6 @@ FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e79042
 ARG RUNNER_VERSION=2.339.1
 ARG RUNNER_SHA256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 
-ARG GITLEAKS_VERSION=8.21.2
-ARG GITLEAKS_SHA256=5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
-
 ARG HCLOUD_VERSION=1.72.1
 ARG HCLOUD_SHA256=5b2fa697a333166b316444524d0e3763c9f94240d079acdef9519666c6a74a10
 
@@ -159,18 +156,6 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends gh; \
     rm -rf /var/lib/apt/lists/*
-
-# --- gitleaks (SHA-256 pinned) ---------------------------------------------
-# For workflows that run the binary directly.
-RUN set -eux; \
-    cd /tmp; \
-    curl -fsSL -o gitleaks.tar.gz \
-      "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"; \
-    echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -; \
-    tar -xzf gitleaks.tar.gz gitleaks; \
-    install -m 0755 gitleaks /usr/local/bin/gitleaks; \
-    rm -f gitleaks gitleaks.tar.gz; \
-    gitleaks version
 
 # --- hcloud CLI (SHA-256 pinned) -------------------------------------------
 # For infrastructure workflows against Hetzner Cloud.

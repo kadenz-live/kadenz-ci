@@ -12,6 +12,8 @@ The image was retired on 11 December 2026 and is maintained again since
 25 December 2026. No releases were published after 1.0.164 (10 December) until
 work resumed; published images stayed available in the meantime.
 
+gitleaks is no longer in the image (its binaries carry CVE-2025-68121, critical): workflows that need it install their own pinned version.
+
 ## [1.0.87] - 2026-09-22
 
 ### Chores

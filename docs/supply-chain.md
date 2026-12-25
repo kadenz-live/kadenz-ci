@@ -42,7 +42,7 @@ findings do not stop a release: check the summary, or scan with your own rules.
 ## Pinning
 
 - The Ubuntu base image is pinned by digest.
-- Every downloaded archive (actions/runner, Node.js, gitleaks, hcloud, Trivy) is
+- Every downloaded archive (actions/runner, Node.js, hcloud, Trivy) is
   checked against a SHA-256.
 - Packages from the Ubuntu, Docker and GitHub CLI apt repositories are not
   pinned; they are the versions current when the layer was built, including
@@ -51,9 +51,9 @@ findings do not stop a release: check the summary, or scan with your own rules.
   [Dependabot](https://github.com/kadenz-live/kadenz-ci/blob/main/.github/dependabot.yml)
   proposes new action versions and base image digests.
 
-## Scanner versions
+## Scanners
 
-gitleaks `8.21.2` follows the version of the workflows the image serves, so that
-a scan gives the same result on the runner as elsewhere; newer upstream releases
-exist. Trivy is kept current because of its own security fixes, so it can differ
-from the version a workflow installs itself.
+Trivy is in the image and kept current because of its own security fixes, so it
+can differ from the version a workflow uses elsewhere. gitleaks is not part of
+the image. A workflow that needs gitleaks, or one particular Trivy version,
+installs its pinned version itself.

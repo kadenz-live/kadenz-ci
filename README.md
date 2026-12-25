@@ -11,7 +11,7 @@ A self-hosted **GitHub Actions runner image**, published as
 **`ghcr.io/kadenz-live/ci`** (`linux/amd64`). It carries the toolchain that jobs
 of a Rails, Playwright and infrastructure-as-code project expect to find on a
 runner: a build chain for native gems, the Chromium system libraries, the Docker
-CLI, gitleaks, Trivy and the Hetzner Cloud CLI.
+CLI, Trivy and the Hetzner Cloud CLI.
 
 The image is **maintained**. Kadenz does not run a self-hosted runner from it at
 the moment; it is built, tested and released so that it is ready when one is
@@ -102,7 +102,6 @@ tokens better protected inside the container.
 | --- | --- | --- |
 | Ubuntu | 24.04, pinned by digest | Base image. |
 | actions/runner | `2.339.1` (SHA-256 pinned) | The runner agent. |
-| gitleaks | `8.21.2` (SHA-256 pinned) | Secret scanning. |
 | Trivy | `0.77.0` (SHA-256 pinned) | Vulnerability scanning. |
 | hcloud CLI | `1.72.1` (SHA-256 pinned) | Hetzner Cloud workflows. |
 | Docker CLI, buildx, compose | Docker apt repository | Image builds and service containers, daemon from the host. |
@@ -114,9 +113,8 @@ tokens better protected inside the container.
 
 Ruby, Terraform, tflint, Ansible, checkov, cosign and syft are not included; jobs bring them through `setup-*` actions or action containers.
 
-gitleaks deliberately follows the version used by the workflows the image
-serves, not the newest upstream release; see
-[Supply chain](https://kadenz-live.github.io/kadenz-ci/supply-chain/#scanner-versions).
+gitleaks is not part of the image; a workflow that needs it installs its own
+pinned version.
 
 ## Security notes
 
@@ -134,10 +132,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 1. Change the version **and** its SHA-256 in the [`Dockerfile`](Dockerfile),
    taking the checksum from the project's own release page.
-2. For gitleaks, change the version together with the workflows that use it, so
-   that both report the same findings.
-3. Open a pull request. [`test.yml`](.github/workflows/test.yml) builds the image
-   and checks the versions; merging releases it.
+2. Open a pull request. [`test.yml`](.github/workflows/test.yml) builds the image
+   checks the versions and scans it; merging releases it.
 
 The base image digest and the actions are updated by
 [Dependabot](.github/dependabot.yml). The runner does not update itself, and
