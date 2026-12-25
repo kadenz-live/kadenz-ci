@@ -1,10 +1,22 @@
 version: 2
+# Keeps the SHA-pinned actions, the base-image digest and the docs toolchain
+# current. The tool versions in the Dockerfile (ARG pins) are bumped by hand.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
     labels: ["deps", "ci"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels: ["deps", "docker"]
 
   - package-ecosystem: pip
     directory: /

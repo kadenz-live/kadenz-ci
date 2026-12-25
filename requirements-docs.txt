@@ -1,2 +1,3 @@
-# Docs-site toolchain for local builds and the Pages workflow.
-mkdocs-material==9.8.2
+# Docs-site toolchain, pinned exactly so local builds and the Pages workflow
+# resolve the identical version.
+mkdocs-material==9.8.3
