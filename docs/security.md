@@ -1,84 +1,71 @@
 # Security
 
-Hardening decisions in `entrypoint.sh`, from the 2026-07-10 pre-open-source
-security review
-([kadenz#890](https://github.com/kadenz-live/kadenz/issues/890)).
+How [`entrypoint.sh`](https://github.com/kadenz-live/kadenz-ci/blob/main/entrypoint.sh)
+and the image protect the runner, and where the limits are.
 
-To report a vulnerability in this image, use GitHub's
+To report a vulnerability, use
 [private vulnerability reporting](https://github.com/kadenz-live/kadenz-ci/security/advisories/new)
-— see [`SECURITY.md`](https://github.com/kadenz-live/kadenz-ci/blob/main/SECURITY.md).
+(see [`SECURITY.md`](https://github.com/kadenz-live/kadenz-ci/blob/main/SECURITY.md)).
+
+## Users
+
+Jobs run as the unprivileged user `runner` (UID 1001), which has no sudo rights.
+The container starts as root only to grant access to a mounted Docker socket and
+drops to `runner` before anything is registered or executed. The entrypoint
+belongs to root and cannot be changed by jobs.
 
 ## Token handling
 
-**Tokens are scrubbed from the environment before the runner starts.**
-`RUNNER_TOKEN` (and `ACCESS_TOKEN`, if set) are copied into unexported shell
-variables and `unset` before `config.sh`/`run.sh` run, so the listener — and
-every job step it executes — never inherits them. Registration tokens are
-repo-scoped and valid for ~1h; keeping them out of job environments removes
-the window in which job-executed code could read a still-valid token.
+- The entrypoint restarts itself once without `RUNNER_TOKEN` and `ACCESS_TOKEN`
+  in its environment and receives them over a pipe. The runner and its jobs
+  neither inherit them nor find them in `/proc`.
+- No token is passed on a command line: `config.sh` reads it from the
+  environment of that one call, and `curl` reads the authorization header from
+  standard input.
 
-**Accepted residual: token in process arguments.** Upstream `config.sh`
-accepts the token only as a CLI argument (no stdin/env alternative), so it is
-briefly visible in the process argument vector during register/remove.
-Registration happens before any job runs, and de-registration only starts
-after the listener has been stopped, so no job code runs concurrently with
-either call; the 1h token expiry bounds the rest.
+Limits: jobs run as the same user as the runner, so they can read the runner's
+own registration files, and on a host that allows processes of one user to
+inspect each other's memory they could reach what the entrypoint holds. Run only
+workflows you trust, prefer `EPHEMERAL=true`, and give `ACCESS_TOKEN` as little
+reach as possible.
 
-## Graceful de-registration
+## Token lifetime
 
-**De-registration is trap-covered for both signals and plain exits.** A
-`SIGTERM`/`SIGINT` trap (docker stop / compose down) and an `EXIT` trap
-(run.sh crashing on its own) share one idempotent cleanup path: stop the
-listener first (bounded by `RUNNER_GRACEFUL_STOP_TIMEOUT`, default 5s), then
-de-register, then exit. `RUNNER_MANUALLY_TRAP_SIG` is set for `run.sh` so it
-forwards the stop signal to the listener (upstream mechanism).
+Registration tokens expire after about an hour, so a container that has been up
+longer cannot de-register with its first token.
 
-## Token freshness and the `ACCESS_TOKEN` trade-off
+- With `ACCESS_TOKEN`, the entrypoint mints a removal token when the container
+  stops. That token is long-lived and powerful; store it like any other secret
+  and rotate it.
+- With `EPHEMERAL=true`, the runner de-registers after its job by itself.
+- With neither, the runner stays listed as offline until a runner with the same
+  name replaces it or you remove it.
 
-Registration tokens expire after ~1h, so a long-lived runner cannot
-de-register with its original token. Two ways out:
+Releases up to `v1.0.164` kept the tokens less well protected. Use a newer one,
+and replace any `ACCESS_TOKEN` you used with an older release.
 
-- **Provide the optional `ACCESS_TOKEN`** (PAT with repo-admin permission)
-  and the entrypoint mints a fresh removal token at stop time via
-  `POST /repos/{owner}/{repo}/actions/runners/remove-token`.
-- **Use `EPHEMERAL=true`**, which de-registers after every job and needs no
-  PAT at all.
+## The Docker socket
 
-The trade-off: the PAT is a **long-lived, broader credential** than the
-single-use registration token — it grants repo-admin, sits on the runner
-host (env file / compose environment), and must be rotated like any other
-long-lived secret. It is scrubbed from the environment exactly like
-`RUNNER_TOKEN` (job code never inherits it), but host-level compromise
-still exposes it. If you cannot accept that, run without a PAT: removal
-past the first hour fails best-effort and the runner lingers as an offline
-entry until `--replace` (same `RUNNER_NAME`) or manual removal cleans it up
-— or prefer `EPHEMERAL=true`.
+**Off by default.** Without a mounted socket, jobs cannot use Docker and the
+entrypoint grants nothing.
 
-## GID-0 socket guard
+If you mount `/var/run/docker.sock`, every job can control the host's Docker
+daemon. That is equivalent to root on the host: a job can start privileged
+containers, read other containers and read this container's configuration,
+**including `RUNNER_TOKEN` and `ACCESS_TOKEN`**. The protections above do not
+apply against it. Mount the socket only on a dedicated host, for repositories
+whose workflows you trust.
 
-If the bind-mounted docker socket is owned by group `root` (gid 0 — a common
-Docker-host default), the entrypoint does **not** add the runner user to the
-root group (which would grant access to every group-0-writable path in the
-image). It re-groups the socket onto a dedicated `dockerhost` group
-(`DOCKER_SOCK_SYNTHETIC_GID`, default 2375) and grants membership in that
-group only. If the re-group fails (e.g. read-only mount), no grant is made
-at all and Docker-dependent jobs fail loudly at job time. Note that
-re-grouping a bind-mounted socket changes the host inode's group too, until
-the host daemon re-creates the socket.
+### Sockets owned by group 0
 
-## Docker-socket trade-off
+If the socket belongs to group `root`, the entrypoint does not add `runner` to
+that group. It moves the socket to a separate `dockerhost` group
+(`DOCKER_SOCK_SYNTHETIC_GID`, default 2375) and grants membership in that group.
+This changes the group of the socket on the host as well, until the daemon
+creates it again. If the change fails, no access is granted.
 
-Mounting `/var/run/docker.sock` makes job code effectively
-host-root-equivalent on the runner host. That is an accepted architectural
-trade-off for this pool (the runners serve a single private repository); the
-GID guard above narrows in-container privileges, not this host-level
-trade-off. If your workflows do not need Docker, omit the socket mount — the
-entrypoint tolerates its absence.
+## Runner scope
 
-## Runner scoping
-
-The runner registers **repo-scoped, never org-scoped** — a compromised
-workflow can only reach the one repository the runner serves. The non-root
-`runner` user (UID 1001) executes all jobs; root exists only for the brief
-socket-GID grant phase at container start (`RUNNER_ALLOW_RUNASROOT` is
-intentionally left unset).
+The runner can be registered for one repository or for an organization. A
+repository runner limits what a compromised workflow can reach to that
+repository.

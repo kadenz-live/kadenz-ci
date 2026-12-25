@@ -1,71 +1,58 @@
 # Supply chain
 
-Every image push is signed, attested, and traceable to the exact workflow
-run that built it.
+## Verify the signature
 
-## Verify the signature (Cosign, keyless)
-
-The build workflow Cosign-keyless-signs the pushed **digest** (not a tag):
-the workflow's OIDC token is exchanged with Fulcio for a short-lived signing
-certificate bound to the repo + workflow path, and the signature is recorded
-in the public Rekor transparency log.
-
-Verify before trusting an image:
+The build workflow signs the pushed **digest** with Cosign keyless: a short-lived
+certificate bound to this repository and workflow, recorded in the public Rekor
+log. Verify with Cosign 3 before you run an image:
 
 ```sh
 cosign verify \
-  --certificate-identity-regexp 'https://github.com/kadenz-live/kadenz-ci/.github/workflows/build.yml@.*' \
+  --certificate-identity https://github.com/kadenz-live/kadenz-ci/.github/workflows/build.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   ghcr.io/kadenz-live/ci:1.0
 ```
 
-A valid result prints the verified claims, including the certificate subject
-(the `build.yml` workflow path) and the Rekor log index. Verification must
-happen **before** the image is admitted to a host — not post-deploy.
-
 ## SBOM and provenance
 
-`build.yml` attaches **SLSA build provenance** (`provenance: mode=max`) and
-an **SBOM** (`sbom: true`) to the pushed image via BuildKit.
-
-Retrieve them with `docker buildx imagetools` (per the Docker
-attestation docs, docs.docker.com/build/metadata/attestations/):
+BuildKit attaches an SBOM and SLSA build provenance to the image:
 
 ```sh
-# SPDX SBOM
-docker buildx imagetools inspect ghcr.io/kadenz-live/ci:latest \
-  --format '{{ json .SBOM }}'
-
-# SLSA provenance
-docker buildx imagetools inspect ghcr.io/kadenz-live/ci:latest \
-  --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/kadenz-live/ci:latest --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/kadenz-live/ci:latest --format '{{ json .Provenance }}'
 ```
 
-## SemVer release flow
+The release pipeline does not scan the image for vulnerabilities. Scan it with
+your own tooling if you need a gate.
 
-- Source of truth is the git tags `vX.Y.Z`.
-- Every build on `main` (push, daily 03:00 UTC schedule, manual dispatch)
-  cuts a new **patch**, publishes the tag set
-  (`:vX.Y.Z`, `:X.Y`, `:X`, `:latest`, `:sha-<gitsha>`), signs the digest,
-  creates the git tag + GitHub Release, and regenerates
-  [`CHANGELOG.md`](changelog.md) via git-cliff.
-- The **daily schedule** guarantees a fresh patch every day, so a runner
-  restart picks up that day's base-image security updates even with zero
-  code change.
-- Consumers pin the `:X.Y` minor float for auto-flowing patches, or an
-  immutable `:vX.Y.Z` / `:sha-<gitsha>` / digest for strict reproducibility.
+## Releases
 
-## Version pinning discipline
+- Versions are git tags `vX.Y.Z`. Every push to `main`, the daily run at
+  03:00 UTC and a manual dispatch each cut a new patch, publish
+  `vX.Y.Z`, `X.Y`, `X`, `latest` and `sha-<gitsha>`, sign the digest, create a
+  GitHub Release and update the [changelog](changelog.md).
+- The build reuses cached layers. A release without a change to the Dockerfile
+  or the entrypoint contains the same software as the one before; it does not by
+  itself bring newer packages.
 
-- The Ubuntu base image is pinned **by digest**, not the floating `:24.04`
-  tag — a base refresh is an explicit, reviewable bump.
-- Every downloaded binary (actions/runner, gitleaks, hcloud, trivy) is
-  **SHA-256 verified** before it is trusted.
-- GitHub Actions in the workflows are **SHA-pinned** with version comments;
-  a weekly [Dependabot config](https://github.com/kadenz-live/kadenz-ci/blob/main/.github/dependabot.yml)
-  keeps the action pins and the base-image digest current.
+## Pinning
 
-## Repository security features
+- The Ubuntu base image is pinned by digest.
+- Every downloaded binary (actions/runner, gitleaks, hcloud, Trivy) is checked
+  against a SHA-256.
+- Packages from the Ubuntu, Docker and GitHub CLI apt repositories are not
+  pinned; they are the versions current when the layer was built.
+- Workflow actions are pinned by commit SHA.
+  [Dependabot](https://github.com/kadenz-live/kadenz-ci/blob/main/.github/dependabot.yml)
+  proposes new action versions and base image digests.
 
-Secret scanning + push protection, Dependabot alerts + automated security
-fixes, and private vulnerability reporting are enabled on the repository.
+## Scanner versions
+
+gitleaks `8.21.2` and Trivy `0.70.0` follow the versions of the workflows the
+image serves, so that a scan gives the same result on the runner as elsewhere.
+Newer upstream releases exist. Trivy 0.70.0 has published advisories fixed in
+later releases
+([GHSA-mcj4-mphf-j9ff](https://github.com/aquasecurity/trivy/security/advisories/GHSA-mcj4-mphf-j9ff),
+[GHSA-8rc5-4fr6-64pw](https://github.com/aquasecurity/trivy/security/advisories/GHSA-8rc5-4fr6-64pw)),
+which concern artifacts or plugins from untrusted sources. Do not point it at
+such sources, or install a newer Trivy in your job.

@@ -1,6 +1,6 @@
 site_name: kadenz-ci
 site_description: >-
-  Self-hosted GitHub Actions runner image for the Kadenz CI pool —
+  Self-hosted GitHub Actions runner image,
   ghcr.io/kadenz-live/ci
 site_url: https://kadenz-live.github.io/kadenz-ci/
 repo_url: https://github.com/kadenz-live/kadenz-ci
