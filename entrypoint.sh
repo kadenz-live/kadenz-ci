@@ -125,14 +125,15 @@ scope_endpoint() {
 # Mint a registration or removal token via the GitHub REST API. Reads
 # _ACCESS_TOKEN from the caller's scope and prints the new token on stdout,
 # nothing on failure. The Authorization header goes to curl on stdin (printf is
-# a shell builtin), so the token never shows up in the process list.
+# a shell builtin), so the token never shows up in the process list. `-q`: no
+# curl settings from the home folder, which earlier jobs could write to.
 #
 # shellcheck disable=SC2329  # invoked directly and indirectly (from cleanup)
 mint_token() {
   local op="${1:?mint_token: operation required}" endpoint
   endpoint="$(scope_endpoint "${op}")" || return 1
   printf 'Authorization: Bearer %s\n' "${_ACCESS_TOKEN}" \
-    | curl -fsS --max-time 20 -X POST \
+    | curl -q -fsS --max-time 20 -X POST \
       -H @- \
       -H "Accept: application/vnd.github+json" \
       -H "X-GitHub-Api-Version: 2022-11-28" \

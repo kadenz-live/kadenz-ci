@@ -25,8 +25,9 @@ belongs to root and cannot be changed by jobs.
 
 Limits: jobs run as the same user as the runner, so they can read the runner's
 own registration files, and on a host that allows processes of one user to
-inspect each other's memory they could reach what the entrypoint holds. Run only
-workflows you trust, prefer `EPHEMERAL=true`, and give `ACCESS_TOKEN` as little
+inspect each other's memory they could reach what the entrypoint holds.
+`config.sh` lies in a folder they can write to, and with `ACCESS_TOKEN` it runs
+again after a restart of the same container. Run only workflows you trust, prefer `EPHEMERAL=true`, and give `ACCESS_TOKEN` as little
 reach as possible.
 
 ## Token lifetime

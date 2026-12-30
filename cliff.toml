@@ -1,8 +1,7 @@
 # git-cliff configuration — https://git-cliff.org/docs/configuration
 #
 # Renders the conventional-commit history of kadenz-ci into CHANGELOG.md.
-# Driven by .github/workflows/build.yml (orhun/git-cliff-action) on every
-# release. Keep the commit_parsers in lock-step with the Conventional Commits
+# Driven by .github/workflows/build.yml on every release. Keep the commit_parsers in lock-step with the Conventional Commits
 # types this repo uses (feat/fix/chore/docs/ci/build/refactor/perf/test).
 
 [changelog]
@@ -52,6 +51,9 @@ split_commits = false
 # the dedicated skip parser below.
 commit_preprocessors = [
   { pattern = " \\[skip ci\\]", replace = "" },
+  # Numbers that mean nothing outside our private repository.
+  { pattern = " \\([^()]*\\bkadenz#[0-9]+[^()]*\\)", replace = "" },
+  { pattern = " \\([A-Z]{1,2}-[0-9]+\\)", replace = "" },
 ]
 commit_parsers = [
   { message = "^docs\\(changelog\\)", skip = true },

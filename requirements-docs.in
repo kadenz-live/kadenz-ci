@@ -1,0 +1,3 @@
+# Docs-site toolchain. requirements-docs.txt is generated from this file:
+#   uv pip compile requirements-docs.in --universal --python-version 3.12 --generate-hashes -o requirements-docs.txt
+mkdocs-material==9.8.3

@@ -306,6 +306,8 @@ assert_not_contains "$(grep '^ARGS:' "${CURL_LOG}")" "pat-fake" \
   "PAT is not on the curl command line"
 assert_contains "$(cat "${CURL_LOG}")" "STDIN: Authorization: Bearer pat-fake" \
   "PAT reaches curl on stdin"
+assert_not_contains "$(grep '^ARGS:' "${CURL_LOG}" | grep -v '^ARGS: -q ')" "ARGS:" \
+  "curl ignores settings from the home folder"
 assert_not_contains "${OUT}" "stub-reg-XYZ" \
   "fresh registration token is never echoed to entrypoint output"
 assert_not_contains "${OUT}" "pat-fake" \
