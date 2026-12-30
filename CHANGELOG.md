@@ -14,6 +14,12 @@ work resumed; published images stayed available in the meantime.
 
 gitleaks is no longer in the image (its binaries carry CVE-2025-68121, critical): workflows that need it install their own pinned version.
 
+## [1.0.171] - 2026-12-30
+
+### Fixed
+
+- Pin git-cliff by checksum, publish from main only, docs without outside fonts (#42) (49d9f8e)
+
 ## [1.0.165] - 2026-12-25
 
 ### Added
@@ -86,7 +92,7 @@ gitleaks is no longer in the image (its binaries carry CVE-2025-68121, critical)
 
 ### Chores
 
-- Public-repo polish — de-branding (S-08), docs site, badges, security files (#9) (b69fe75)
+- Public-repo polish — de-branding, docs site, badges, security files (#9) (b69fe75)
 
 ## [1.0.7] - 2026-07-11
 
@@ -98,7 +104,7 @@ gitleaks is no longer in the image (its binaries carry CVE-2025-68121, critical)
 
 ### Fixed
 
-- Pre-install trivy at a pinned version (lock-step with kadenz#1186) (1c20fc0)
+- Pre-install trivy at a pinned version (1c20fc0)
 - Add gettext-base for cosign-installer's envsubst dependency (2bd825f)
 
 ## [1.0.1] - 2026-06-30
