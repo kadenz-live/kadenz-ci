@@ -53,6 +53,8 @@ env:
 jobs:
   build-and-push:
     name: Build, push, sign & release ci image
+    # A manual run can name any branch; only main moves the published tags.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -121,13 +123,6 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Compute image metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -170,6 +165,14 @@ jobs:
 
       - name: Scan the image for vulnerabilities
         run: bash scripts/scan-image.sh ci:scan
+
+      # Only now: neither the build above nor the scan needs the registry.
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # No `no-cache` and no `cache-from` here: the layers come from the builder
       # that has just built them, so the published image is the scanned one.
@@ -251,6 +254,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          # git-cliff below runs without a token; the last step brings its own.
+          persist-credentials: false
           # Full history + the freshly-created tag so git-cliff can render the
           # complete conventional-commit changelog.
           fetch-depth: 0
@@ -259,14 +264,19 @@ jobs:
       - name: Generate CHANGELOG.md with git-cliff
         # git-cliff is the conventional-commit changelog standard. It renders
         # the whole history (including the just-cut tag) into CHANGELOG.md.
-        # Config lives in cliff.toml at the repo root.
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        with:
-          config: cliff.toml
-          args: --verbose
+        # Config lives in cliff.toml at the repo root. Pinned by checksum, like
+        # shellcheck in test.yml: a replaced release asset stops the job.
         env:
-          OUTPUT: CHANGELOG.md
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_CLIFF_VERSION: "2.14.2"
+          GIT_CLIFF_SHA256: "24f397c733add5390fdceee3a2088588ab0d5f944ce00d34cb7029b888cf2db4"
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/git-cliff.tar.gz"
+          curl -fsSL --retry 3 --max-time 120 -o "$archive" \
+            "https://github.com/orhun/git-cliff/releases/download/v${GIT_CLIFF_VERSION}/git-cliff-${GIT_CLIFF_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${GIT_CLIFF_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          "${RUNNER_TEMP}/git-cliff-${GIT_CLIFF_VERSION}/git-cliff" --config cliff.toml --output CHANGELOG.md --verbose
 
       - name: Commit CHANGELOG.md back to main
         # Commits with the default GITHUB_TOKEN do NOT recursively re-trigger
@@ -275,6 +285,7 @@ jobs:
         # belt-and-suspenders so even a future token/PAT change can't loop.
         env:
           VERSION: ${{ needs.build-and-push.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if git diff --quiet -- CHANGELOG.md; then
@@ -285,4 +296,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add CHANGELOG.md
           git commit -m "docs(changelog): update for ${VERSION} [skip ci]"
-          git push origin HEAD:main
+          # gh hands the token to git; it never stands in the address or in .git/config.
+          git -c credential.helper='!gh auth git-credential' push origin HEAD:main

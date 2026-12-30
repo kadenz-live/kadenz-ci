@@ -9,6 +9,8 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  # The fonts of the reader's system; the theme would load them from Google.
+  font: false
   logo: assets/kachel.svg
   favicon: assets/icon-32.svg
   palette:

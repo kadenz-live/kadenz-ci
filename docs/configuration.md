@@ -9,7 +9,7 @@ is [`entrypoint.sh`](https://github.com/kadenz-live/kadenz-ci/blob/main/entrypoi
 | --- | --- |
 | `RUNNER_URL` | Where to register: `https://github.com/<owner>` for an organization runner, `https://github.com/<owner>/<repo>` for a repository runner. There is no default. |
 | `RUNNER_TOKEN` | **Registration token**, valid for about an hour. Not needed if `ACCESS_TOKEN` is set. |
-| `ACCESS_TOKEN` | GitHub token that may manage self-hosted runners: a classic token with `repo` (repository runner) or `admin:org` (organization runner), owned by an admin. The entrypoint mints registration and removal tokens with it. See [Security](security.md#token-lifetime). |
+| `ACCESS_TOKEN` | GitHub token that may manage self-hosted runners: a fine-grained token with only "Administration: write" on the one repository (repository runner) or "Self-hosted runners: write" of the organization (organization runner), owned by an admin. The entrypoint mints registration and removal tokens with it. See [Security](security.md#token-lifetime). |
 
 One of `RUNNER_TOKEN` and `ACCESS_TOKEN` has to be set.
 

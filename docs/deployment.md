@@ -25,6 +25,11 @@ services:
     #   - /var/run/docker.sock:/var/run/docker.sock
 ```
 
+`restart: unless-stopped` starts the **same** container again, so with
+`EPHEMERAL` the next job still finds the files of the one before. For a clean
+machine per job, create the container anew each time, as the systemd unit below
+does.
+
 ## systemd
 
 ```ini
