@@ -14,6 +14,12 @@ work resumed; published images stayed available in the meantime.
 
 gitleaks is no longer in the image (its binaries carry CVE-2025-68121, critical): workflows that need it install their own pinned version.
 
+## [1.0.174] - 2027-01-02
+
+### Added
+
+- Ubuntu 26.04 as base, and a stop that lets the runner sign off (#44) (e5357ef)
+
 ## [1.0.171] - 2026-12-30
 
 ### Fixed
