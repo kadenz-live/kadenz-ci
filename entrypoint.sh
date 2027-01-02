@@ -435,8 +435,13 @@ fi
 # src/Misc/layoutroot/run.sh, runWithManualTrap: `trap 'kill -INT -$PID' INT
 # TERM`) — without it, run.sh ignores our TERM in cleanup() and the listener
 # would only die with the container teardown.
+# Job control around the start: without it bash starts a background process with
+# SIGINT ignored, every process below inherits that, and the forwarded SIGINT
+# does nothing (#43).
+set -m
 RUNNER_MANUALLY_TRAP_SIG=1 ./run.sh &
 RUNNER_PID=$!
+set +m
 
 RUNNER_EXIT=0
 wait "${RUNNER_PID}" || RUNNER_EXIT=$?

@@ -100,7 +100,7 @@ tokens better protected inside the container.
 
 | Component | Version | Why |
 | --- | --- | --- |
-| Ubuntu | 24.04, pinned by digest | Base image. |
+| Ubuntu | 26.04, pinned by digest | Base image, the release behind `ubuntu-latest`. |
 | actions/runner | `2.339.1` (SHA-256 pinned) | The runner agent. |
 | Trivy | `0.77.0` (SHA-256 pinned) | Vulnerability scanning. |
 | hcloud CLI | `1.72.1` (SHA-256 pinned) | Hetzner Cloud workflows. |

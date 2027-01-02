@@ -243,6 +243,9 @@ STUB_CONFIG
   printf 'RUNNER_TOKEN=%s\n' "\${RUNNER_TOKEN:-<unset>}"
   printf 'ACCESS_TOKEN=%s\n' "\${ACCESS_TOKEN:-<unset>}"
   printf 'INPUT_TOKEN=%s\n' "\${ACTIONS_RUNNER_INPUT_TOKEN:-<unset>}"
+  # A shell that was started with SIGINT ignored cannot trap it either.
+  trap 'printf "INTERRUPT=heard\n"' INT
+  kill -INT "\$\$"
   if [[ -r /proc/\$PPID/environ ]]; then
     if tr '\\0' '\\n' </proc/\$PPID/environ | grep -qE 'pat-fake|pre-supplied-reg'; then
       printf 'PARENT_ENVIRON=leaked\n'
@@ -476,6 +479,8 @@ assert_contains "${OUT}" "reusing it" "reuse is reported"
 assert_not_contains "$(cat "${CONFIG_LOG}")" "--replace" \
   "config.sh is not asked to configure again"
 assert_contains "$(cat "${RUN_LOG}")" "RUN:" "the listener is started"
+assert_contains "$(cat "${RUN_LOG}")" "INTERRUPT=heard" \
+  "the listener does not start with SIGINT ignored, so a stop reaches it"
 teardown_stubs
 
 # ---------------------------------------------------------------------------
