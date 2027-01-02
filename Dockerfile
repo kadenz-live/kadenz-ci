@@ -7,11 +7,11 @@
 #
 # Target platform: linux/amd64 only.
 
-# Ubuntu 24.04 (noble) base, pinned by digest (tag noble-20261214), so a base
-# refresh is an explicit, reviewable change. The Playwright system packages
-# below use the noble `t64` names.
+# Ubuntu 26.04 (resolute) base, the release behind `ubuntu-latest` at GitHub, so
+# that a job finds the same system libraries here and there. Pinned by digest, so
+# a base refresh is an explicit, reviewable change.
 # Manifest-list digest; buildx selects the linux/amd64 child.
-FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # --- Build-time pins -------------------------------------------------------
 # Bump version and checksum together (see README "Bumping a tool version").
@@ -68,7 +68,7 @@ RUN set -eux; \
       # after the docker-socket GID grant (see entrypoint.sh). Preferred over
       # `su`/`sudo` for an exec-style, signal-transparent privilege drop — the
       # runner stays PID-traceable so the SIGTERM de-register trap still fires.
-      # apt (noble universe) keeps it patched via the base-image refresh; no
+      # apt (Ubuntu universe) keeps it patched via the base-image refresh; no
       # separate SHA pin to maintain.
       gosu \
       # sigstore/cosign-installer shells out to envsubst at install time;
@@ -90,8 +90,8 @@ RUN set -eux; \
       libxslt1-dev \
       # --- Rails ActiveStorage / image_processing -> libvips backend ---
       libvips42 \
-      # --- Playwright chromium system deps (Ubuntu 24.04 noble, time64 ABI).
-      #     Source: microsoft/playwright nativeDeps.ts ubuntu24.04-x64-chromium.
+      # --- Playwright chromium system deps (Ubuntu 26.04).
+      #     Source: microsoft/playwright nativeDeps.ts ubuntu26.04-x64-chromium.
       #     Revisit on a new Playwright major. ---
       libasound2t64 \
       libatk-bridge2.0-0t64 \
@@ -128,13 +128,13 @@ RUN set -eux; \
 # Only the client and plugins. There is no daemon in the image: jobs that need
 # Docker require the host's socket to be mounted, which is off by default (see
 # README "The Docker socket"). Installed from the official Docker apt
-# repository, noble channel.
+# repository, resolute channel.
 RUN set -eux; \
     install -m 0755 -d /etc/apt/keyrings; \
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
       -o /etc/apt/keyrings/docker.asc; \
     chmod a+r /etc/apt/keyrings/docker.asc; \
-    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu resolute stable" \
       > /etc/apt/sources.list.d/docker.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
